@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { StoreProvider } from "@/context/StoreContext";
+import { ProductsProvider } from "@/context/ProductsContext";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { ChatWidget } from "@/components/ChatWidget";
@@ -14,12 +15,14 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="fr">
       <body className="antialiased">
-        <StoreProvider>
-          <Header />
-          <main>{children}</main>
-          <Footer />
-          <ChatWidget />
-        </StoreProvider>
+        <ProductsProvider>
+          <StoreProvider>
+            <Header />
+            <main>{children}</main>
+            <Footer />
+            <ChatWidget />
+          </StoreProvider>
+        </ProductsProvider>
       </body>
     </html>
   );

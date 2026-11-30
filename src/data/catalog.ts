@@ -21,6 +21,7 @@ export interface Product {
   isNew: boolean;
   isTrending: boolean;
   isFeatured: boolean;
+  active?: boolean;
 }
 
 export const products: Product[] = [

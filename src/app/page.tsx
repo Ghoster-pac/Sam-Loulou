@@ -1,15 +1,19 @@
+"use client";
 import Link from "next/link";
-import { products, formatPrice } from "@/data/catalog";
+import { formatPrice } from "@/data/catalog";
+import { useProducts } from "@/context/ProductsContext";
 import { ProductCard } from "@/components/ProductCard";
 import { CampaignBanner } from "@/components/CampaignBanner";
 
 export default function Home() {
+  const { products } = useProducts();
   const nouveautes = products.filter(p => p.isNew).slice(0, 8);
   const tendances = products.filter(p => p.isTrending).slice(0, 8);
   const promos = products.filter(p => p.oldPrice).slice(0, 4);
-  const heroImg = encodeURI(products[0].images[0]);
-  const shoeImg = encodeURI(products.find(p=>p.category==="Chaussures")!.images[0]);
-  const bagImg = encodeURI(products.find(p=>p.category==="Sacs & Accessoires")!.images[0]);
+  const hero = products[0];
+  const heroImg = encodeURI(hero?.images?.[0] || "");
+  const shoeImg = encodeURI(products.find(p=>p.category==="Chaussures")?.images?.[0] || heroImg);
+  const bagImg = encodeURI(products.find(p=>p.category==="Sacs & Accessoires")?.images?.[0] || heroImg);
 
   return (
     <div>
@@ -21,7 +25,7 @@ export default function Home() {
               L&apos;élégance au féminin, <span className="text-[var(--rose-deep)]">à prix doux</span>.
             </h1>
             <p className="mt-6 text-lg text-[var(--muted)] max-w-xl leading-8">
-              Découvrez Chez LouLou : chaussures, sacs et accessoires sélectionnés pour sublimer chaque moment. Luxe, style et mode accessibles, avec paiement Mobile Money en Côte d&apos;Ivoire.
+              Découvrez Chez Loulou : chaussures, sacs et accessoires sélectionnés pour sublimer chaque moment. Luxe, style et mode accessibles, avec paiement Mobile Money en Côte d&apos;Ivoire.
             </p>
             <div className="mt-8 flex flex-wrap gap-4">
               <Link href="/catalogue" className="btn-primary">Découvrir la boutique</Link>
@@ -42,8 +46,8 @@ export default function Home() {
             <img src={heroImg} alt="Chez LouLou collection" className="relative w-full aspect-[4/5] object-cover rounded-[2rem] shadow-2xl" />
             <div className="absolute bottom-5 left-5 right-5 bg-white/90 backdrop-blur rounded-2xl p-4 border border-[var(--line)]">
               <div className="text-sm text-[var(--muted)]">Sélection du moment</div>
-              <div className="font-semibold">{products[0].name}</div>
-              <div className="text-[var(--bordeaux)] font-bold">{formatPrice(products[0].price)}</div>
+              <div className="font-semibold">{hero?.name || "Sélection Chez Loulou"}</div>
+              <div className="text-[var(--bordeaux)] font-bold">{formatPrice(hero?.price || 0)}</div>
             </div>
           </div>
         </div>

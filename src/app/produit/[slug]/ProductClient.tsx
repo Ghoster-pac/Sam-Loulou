@@ -2,13 +2,15 @@
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { useState } from "react";
-import { getProductBySlug, products, formatPrice } from "@/data/catalog";
+import { formatPrice } from "@/data/catalog";
+import { useProducts } from "@/context/ProductsContext";
 import { useStore } from "@/context/StoreContext";
 import { ProductCard } from "@/components/ProductCard";
 
 export default function ProductClient() {
   const params = useParams<{ slug: string }>();
-  const product = getProductBySlug(params.slug);
+  const { products } = useProducts();
+  const product = products.find(p => p.slug === params.slug);
   const { addToCart, toggleWishlist, wishlist } = useStore();
   const [size, setSize] = useState("");
   const [color, setColor] = useState("");
@@ -26,7 +28,7 @@ export default function ProductClient() {
       <div className="grid lg:grid-cols-2 gap-10">
         <div className="card-surface overflow-hidden bg-[var(--bg-soft)]">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={encodeURI(product.images[0])} alt={product.name} className="w-full h-full object-cover aspect-[4/5]" />
+          <img src={encodeURI(product.images?.[0] || "")} alt={product.name} className="w-full h-full object-cover aspect-[4/5]" />
         </div>
         <div>
           <div className="eyebrow">{product.category} • {product.subcategory}</div>

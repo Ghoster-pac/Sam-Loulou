@@ -1,10 +1,11 @@
 "use client";
 import { useState } from "react";
-import { products, formatPrice } from "@/data/catalog";
+import { formatPrice, Product } from "@/data/catalog";
+import { useProducts } from "@/context/ProductsContext";
 
 type Msg = { role: "user" | "assistant"; text: string };
 
-function reply(input: string): string {
+function reply(input: string, products: Product[]): string {
   const q = input.toLowerCase();
   const matches = products.filter(p => q.split(/\s+/).some(w => w.length > 2 && (p.name.toLowerCase().includes(w) || p.category.toLowerCase().includes(w) || p.subcategory.toLowerCase().includes(w) || p.colors.join(" ").toLowerCase().includes(w)))).slice(0,3);
   if (q.includes("livraison")) return "Nous livrons à Abidjan et en Côte d'Ivoire. Délais: 24h, 48h ou 72h selon la commune/zone. Frais selon commune, livraison offerte dès 30 000 FCFA. Souhaitez-vous voir nos nouveautés ?";
@@ -17,13 +18,14 @@ function reply(input: string): string {
 export function ChatWidget() {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
+  const { products } = useProducts();
   const [msgs, setMsgs] = useState<Msg[]>([{ role: "assistant", text: "Bonjour 👋 Je suis LouLou, votre conseillère mode. Que recherchez-vous aujourd'hui ?" }]);
 
   const send = (e?: React.FormEvent) => {
     e?.preventDefault();
     const text = input.trim();
     if (!text) return;
-    const next: Msg[] = [...msgs, { role: "user", text }, { role: "assistant", text: reply(text) }];
+    const next: Msg[] = [...msgs, { role: "user", text }, { role: "assistant", text: reply(text, products) }];
     setMsgs(next);
     setInput("");
   };

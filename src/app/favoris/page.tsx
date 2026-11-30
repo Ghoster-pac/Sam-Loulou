@@ -1,11 +1,12 @@
 "use client";
 import Link from "next/link";
 import { useStore } from "@/context/StoreContext";
-import { products } from "@/data/catalog";
+import { useProducts } from "@/context/ProductsContext";
 import { ProductCard } from "@/components/ProductCard";
 
 export default function FavorisPage() {
   const { wishlist } = useStore();
+  const { products } = useProducts();
   const favs = products.filter(p => wishlist.includes(p.id));
   return (
     <div className="container-shell section-pad">

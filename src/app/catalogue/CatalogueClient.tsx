@@ -1,11 +1,12 @@
 "use client";
 import { useMemo, useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
-import { products, allColors, allSizes, allOccasions, allSubcategories } from "@/data/catalog";
+import { useProducts } from "@/context/ProductsContext";
 import { ProductCard } from "@/components/ProductCard";
 
 export default function CatalogueClient() {
   const sp = useSearchParams();
+  const { products } = useProducts();
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
   const [sub, setSub] = useState("");
@@ -23,6 +24,12 @@ export default function CatalogueClient() {
     setSort(sp.get("sort") || "featured");
   }, [sp]);
 
+
+  const allSubcategories = useMemo(() => Array.from(new Set(products.map(p => p.subcategory))), [products]);
+  const allColors = useMemo(() => Array.from(new Set(products.flatMap(p => p.colors))), [products]);
+  const allSizes = useMemo(() => Array.from(new Set(products.flatMap(p => p.sizes))), [products]);
+  const allOccasions = useMemo(() => Array.from(new Set(products.flatMap(p => p.occasion))), [products]);
+
   const filtered = useMemo(() => {
     let list = [...products];
     if (q) { const s = q.toLowerCase(); list = list.filter(p => [p.name,p.category,p.subcategory,p.material,...p.colors,...p.occasion].join(" ").toLowerCase().includes(s)); }
@@ -38,7 +45,7 @@ export default function CatalogueClient() {
     if (sort === "new") list.sort((a,b)=>Number(b.isNew)-Number(a.isNew));
     if (sort === "popular") list.sort((a,b)=>b.reviews-a.reviews);
     return list;
-  }, [q,cat,sub,color,size,occasion,promo,sort,maxPrice]);
+  }, [q,cat,sub,color,size,occasion,promo,sort,maxPrice,products]);
 
   return (
     <div className="container-shell section-pad">
