@@ -11,6 +11,7 @@ export default function CheckoutPage() {
   const [payment, setPayment] = useState("MTN Mobile Money");
   const [name, setName] = useState(user?.name || "");
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState(user?.email || "");
   const [city, setCity] = useState("Abidjan");
   const [commune, setCommune] = useState(deliveryZones[0].name);
   const [address, setAddress] = useState("");
@@ -31,7 +32,7 @@ export default function CheckoutPage() {
     e.preventDefault();
     const order = await placeOrder({
       payment, shipping, discount, promoCode: discount ? promo.trim().toUpperCase() : undefined,
-      customer: { name, phone, city, commune, address },
+      customer: { name, phone, email, city, commune, address },
       advancePercent: site.advancePaymentPercent,
     });
     if (order) {
@@ -52,6 +53,7 @@ export default function CheckoutPage() {
           <h2 className="font-semibold text-xl">Informations de livraison</h2>
           <input className="input" placeholder="Nom complet" value={name} onChange={e=>setName(e.target.value)} required />
           <input className="input" placeholder="Téléphone Mobile Money" value={phone} onChange={e=>setPhone(e.target.value)} required />
+          <input className="input" placeholder="Email pour la confirmation" type="email" value={email} onChange={e=>setEmail(e.target.value)} required />
           <div className="grid sm:grid-cols-2 gap-4">
             <input className="input" placeholder="Ville" value={city} onChange={e=>setCity(e.target.value)} required />
             <select className="input" value={commune} onChange={e=>setCommune(e.target.value)}>

@@ -1,0 +1,126 @@
+import { NextResponse } from "next/server";
+import { products, formatPrice } from "@/data/catalog";
+import { supabase } from "@/lib/supabase";
+import { site } from "@/lib/site";
+
+type ChatMsg = { role: "user" | "assistant"; content: string };
+type CatalogItem = {
+  name: string;
+  category: string;
+  subcategory: string;
+  price: number;
+  oldPrice: number | null;
+  colors: string[];
+  sizes: string[];
+};
+
+function cleanHistory(value: unknown): ChatMsg[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((m): m is Record<string, unknown> => Boolean(m) && typeof m === "object")
+    .filter(m => m.role === "user" || m.role === "assistant")
+    .filter(m => typeof m.content === "string")
+    .slice(-6)
+    .map(m => ({ role: m.role as "user" | "assistant", content: String(m.content).slice(0, 600) }));
+}
+
+async function catalogLines(): Promise<string[]> {
+  let list: CatalogItem[] = products.slice(0, 40).map(p => ({
+    name: p.name,
+    category: p.category,
+    subcategory: p.subcategory,
+    price: p.price,
+    oldPrice: p.oldPrice,
+    colors: p.colors,
+    sizes: p.sizes,
+  }));
+
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("products")
+      .select("name,category,subcategory,price,old_price,colors,sizes")
+      .eq("active", true)
+      .limit(40);
+
+    if (!error && Array.isArray(data) && data.length) {
+      list = (data as Array<Record<string, unknown>>).map(r => ({
+        name: String(r.name ?? ""),
+        category: String(r.category ?? ""),
+        subcategory: String(r.subcategory ?? ""),
+        price: Number(r.price) || 0,
+        oldPrice: r.old_price ? Number(r.old_price) : null,
+        colors: Array.isArray(r.colors) ? r.colors.map(String) : [],
+        sizes: Array.isArray(r.sizes) ? r.sizes.map(String) : [],
+      }));
+    }
+  }
+
+  return list.map(p =>
+    `- ${p.name} | ${p.category} / ${p.subcategory} | ${formatPrice(p.price)}` +
+    `${p.oldPrice ? ` (au lieu de ${formatPrice(p.oldPrice)})` : ""}` +
+    ` | couleurs: ${p.colors.join(", ") || "—"} | tailles: ${p.sizes.join(", ") || "—"}`
+  );
+}
+
+export async function POST(request: Request) {
+  const body = await request.json().catch(() => ({})) as Record<string, unknown>;
+  const message = typeof body.message === "string" ? body.message.trim().slice(0, 500) : "";
+
+  if (!message) return NextResponse.json({ reply: null, source: "fallback" });
+
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) return NextResponse.json({ reply: null, source: "fallback" });
+
+  try {
+    const catalog = await catalogLines();
+    const model = process.env.OPENAI_MODEL || "gpt-4.1-mini";
+
+    const system = [
+      `Vous êtes LouLou, conseillère mode de ${site.name}, à ${site.address}, ${site.city}, ${site.country}.`,
+      `Slogan: ${site.tagline}. Ouvert ${site.hours}.`,
+      `WhatsApp: ${site.whatsapp} / ${site.whatsapp2}. Emails: ${site.email} / ${site.email2}.`,
+      `Paiement: MTN Mobile Money, Moov Money et Orange Money uniquement. Avance de ${site.advancePaymentPercent}% pour confirmer, reste à la livraison/réception.`,
+      `Livraison en Côte d'Ivoire: 24h, 48h ou 72h selon la commune. Frais selon commune, offerte dès ${formatPrice(site.freeShippingFrom)}.`,
+      `Code promo de lancement: ${site.promoLaunch.code} (-${site.promoLaunch.percent}%).`,
+      "Répondez toujours en français, de façon courte, chaleureuse et utile.",
+      "Recommandez au maximum 3 produits à partir du catalogue ci-dessous. Ne inventez aucun produit, prix, stock ou moyen de paiement.",
+      "Si vous ne savez pas, invitez la cliente à contacter le WhatsApp de la boutique.",
+      "",
+      "Catalogue actif:",
+      ...catalog,
+    ].join("\n");
+
+    const response = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: "system", content: system },
+          ...cleanHistory(body.history),
+          { role: "user", content: message },
+        ],
+        temperature: 0.7,
+        max_tokens: 260,
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+
+    if (!response.ok) {
+      return NextResponse.json({ reply: null, source: "fallback", error: "OpenAI indisponible" });
+    }
+
+    const json = await response.json() as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const answer = json.choices?.[0]?.message?.content?.trim();
+
+    if (!answer) return NextResponse.json({ reply: null, source: "fallback" });
+    return NextResponse.json({ reply: answer, source: "openai" });
+  } catch {
+    return NextResponse.json({ reply: null, source: "fallback", error: "OpenAI indisponible" });
+  }
+}

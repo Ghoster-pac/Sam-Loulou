@@ -2,7 +2,7 @@ export const site = {
   name: "Chez Loulou",
   legalName: "Chez Loulou",
   tagline: "Élégance, Luxe et Mode à Bas Prix",
-  url: process.env.NEXT_PUBLIC_SITE_URL || "https://samloulou.vercel.app",
+  url: process.env.NEXT_PUBLIC_SITE_URL || "https://cheloulou2.vercel.app",
   whatsapp: process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "0501089777",
   whatsapp2: process.env.NEXT_PUBLIC_WHATSAPP_NUMBER_2 || "0140977723",
   email: process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "roxanneloulou37@gmail.com",

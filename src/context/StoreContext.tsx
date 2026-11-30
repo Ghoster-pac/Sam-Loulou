@@ -8,7 +8,7 @@ type User = { id: string; name: string; email: string; phone?: string } | null;
 export type Order = {
   id: string; date: string; subtotal: number; shipping: number; discount: number; total: number;
   advance: number; remaining: number; status: string; items: CartItem[]; payment: string;
-  customer?: { name: string; phone: string; city: string; commune: string; address: string };
+  customer?: { name: string; phone: string; city: string; commune: string; address: string; email?: string };
   promoCode?: string;
 };
 
@@ -118,7 +118,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         id, user_id: user?.id || null,
         customer_name: data.customer?.name || user?.name || "",
         customer_phone: data.customer?.phone || user?.phone || "",
-        customer_email: user?.email || null,
+        customer_email: data.customer?.email || user?.email || null,
         city: data.customer?.city || "Abidjan",
         commune: data.customer?.commune || "Cocody",
         address: data.customer?.address || "",
@@ -128,6 +128,33 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       });
       if (error) console.error("Erreur enregistrement commande Supabase:", error.message);
     }
+
+    const customerEmail = data.customer?.email || user?.email || "";
+    if (customerEmail) {
+      void fetch("/api/order-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id,
+          customerName: data.customer?.name || user?.name || "Cliente",
+          customerEmail,
+          customerPhone: data.customer?.phone || user?.phone || "",
+          city: data.customer?.city || "Abidjan",
+          commune: data.customer?.commune || "Cocody",
+          address: data.customer?.address || "",
+          subtotal,
+          shipping: data.shipping,
+          discount,
+          total,
+          advance,
+          remaining: total - advance,
+          payment: data.payment,
+          promoCode: data.promoCode || null,
+          items: cart.map(i => ({ name: i.product.name, price: i.product.price, qty: i.quantity, size: i.size, color: i.color })),
+        }),
+      }).catch((e) => console.error("Erreur envoi email commande:", e));
+    }
+
     setOrders(prev => [order, ...prev]);
     setCart([]);
     return order;
