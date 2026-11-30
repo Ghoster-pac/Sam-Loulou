@@ -14,13 +14,24 @@ function CompteInner() {
   const [name, setName] = useState("");
   const [mode, setMode] = useState<"login"|"signup">("login");
   const [err, setErr] = useState("");
+  const [signedUp, setSignedUp] = useState(false);
+  const confirmed = sp.get("confirmed") === "1";
 
   if (!user) {
     return (
       <div className="container-shell section-pad max-w-2xl">
         <div className="eyebrow">Espace cliente</div>
-        <h1 className="title-display text-5xl mt-2 mb-8">Connexion / Inscription</h1>
-        <form className="card-surface p-6 space-y-4" onSubmit={async e=>{e.preventDefault(); setErr(""); const r = mode === "login" ? await login(email, password) : await signup(email, password, name); if (r.error) setErr(r.error);}}>
+        <h1 className="title-display text-5xl mt-2 mb-6">Connexion / Inscription</h1>
+        {confirmed && <div className="mb-4 p-4 rounded-xl bg-green-50 border border-green-200 text-green-800 text-sm">Votre email est confirmé. Connectez-vous pour accéder à votre espace cliente.</div>}
+        {signedUp && <div className="mb-4 p-4 rounded-xl bg-[#fff8e8] border border-[#ecdca8] text-sm text-[#6a5618]">Un email de confirmation vous a été envoyé. Cliquez sur le lien dans l’email pour activer votre compte.</div>}
+        <form className="card-surface p-6 space-y-4" onSubmit={async e=>{
+          e.preventDefault();
+          setErr("");
+          setSignedUp(false);
+          const r = mode === "login" ? await login(email, password) : await signup(email, password, name);
+          if (r.error) setErr(r.error);
+          else if (mode === "signup") setSignedUp(true);
+        }}>
           <div className="flex gap-2">
             <button type="button" className={`px-4 py-2 rounded-full border ${mode==="login"?"bg-[var(--bordeaux)] text-white":""}`} onClick={()=>setMode("login")}>Connexion</button>
             <button type="button" className={`px-4 py-2 rounded-full border ${mode==="signup"?"bg-[var(--bordeaux)] text-white":""}`} onClick={()=>setMode("signup")}>Inscription</button>
@@ -41,6 +52,7 @@ function CompteInner() {
         <div><div className="eyebrow">Mon compte</div><h1 className="title-display text-5xl mt-2">Bonjour, {user.name}</h1><p className="text-[var(--muted)]">{user.email}</p></div>
         <button onClick={async()=>{await logout();}} className="btn-secondary">Se déconnecter</button>
       </div>
+      {confirmed && <div className="mb-6 p-4 rounded-xl bg-green-50 border border-green-200 text-green-800">Email confirmé avec succès. Bienvenue chez Chez Loulou ✨</div>}
       {newOrder && <div className="mb-6 p-4 rounded-xl bg-green-50 border border-green-200 text-green-800">Commande {newOrder} confirmée ! Vous recevrez une notification de suivi.</div>}
       <div className="grid md:grid-cols-3 gap-4 mb-8">
         {[["Commandes", String(orders.length)], ["Fidélité", "0 pts"], ["Statut", "Membre"]].map(([k,v])=> <div key={k} className="card-surface p-5"><div className="text-sm text-[var(--muted)]">{k}</div><div className="text-2xl font-bold mt-1">{v}</div></div>)}

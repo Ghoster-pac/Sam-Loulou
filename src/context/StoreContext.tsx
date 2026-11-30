@@ -87,7 +87,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   };
   const signup = async (email: string, password: string, name: string) => {
     if (!supabase) return { error: "Supabase non configuré" };
-    const { error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: name } } });
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://cheloulou2.vercel.app";
+    const { error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        data: { full_name: name },
+        emailRedirectTo: `${origin}/compte?confirmed=1`,
+      },
+    });
     return error ? { error: error.message } : {};
   };
   const logout = async () => { if (supabase) await supabase.auth.signOut(); setUser(null); };
