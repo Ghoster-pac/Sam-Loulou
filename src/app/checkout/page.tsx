@@ -1,0 +1,99 @@
+"use client";
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useStore } from "@/context/StoreContext";
+import { formatPrice } from "@/data/catalog";
+import { site, deliveryZones } from "@/lib/site";
+
+export default function CheckoutPage() {
+  const { cart, cartTotal, placeOrder, user } = useStore();
+  const router = useRouter();
+  const [payment, setPayment] = useState("MTN Mobile Money");
+  const [name, setName] = useState(user?.name || "");
+  const [phone, setPhone] = useState("");
+  const [city, setCity] = useState("Abidjan");
+  const [commune, setCommune] = useState(deliveryZones[0].name);
+  const [address, setAddress] = useState("");
+  const [promo, setPromo] = useState("");
+  const [promoMsg, setPromoMsg] = useState("");
+
+  const zone = deliveryZones.find(z => z.name === commune) || deliveryZones[0];
+  const shipping = cartTotal >= site.freeShippingFrom ? 0 : zone.fee;
+  const discount = useMemo(() => {
+    if (promo.trim().toUpperCase() === site.promoLaunch.code) return Math.round(cartTotal * site.promoLaunch.percent / 100);
+    return 0;
+  }, [promo, cartTotal]);
+  const total = Math.max(0, cartTotal - discount + shipping);
+  const advance = Math.round(total * site.advancePaymentPercent / 100);
+  const remaining = total - advance;
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const order = placeOrder({
+      payment, shipping, discount, promoCode: discount ? promo.trim().toUpperCase() : undefined,
+      customer: { name, phone, city, commune, address },
+      advancePercent: site.advancePaymentPercent,
+    });
+    if (order) {
+      const msg = encodeURIComponent(`Bonjour Chez Loulou, j'ai passé la commande ${order.id}. Total: ${formatPrice(order.total)}. Avance ${site.advancePaymentPercent}%: ${formatPrice(order.advance)}. Paiement: ${order.payment}. Commune: ${commune}.`);
+      window.open(`https://wa.me/225${site.whatsapp.replace(/^0/, "")}?text=${msg}`, "_blank");
+      router.push(`/compte?order=${order.id}`);
+    }
+  };
+
+  if (!cart.length) return <div className="container-shell section-pad"><h1 className="title-display text-4xl">Checkout</h1><p className="mt-4 text-[var(--muted)]">Votre panier est vide.</p></div>;
+
+  return (
+    <div className="container-shell section-pad">
+      <div className="eyebrow">Paiement sécurisé</div>
+      <h1 className="title-display text-5xl mt-2 mb-8">Finaliser la commande</h1>
+      <div className="grid lg:grid-cols-[1fr_400px] gap-8">
+        <form onSubmit={submit} className="card-surface p-6 space-y-4">
+          <h2 className="font-semibold text-xl">Informations de livraison</h2>
+          <input className="input" placeholder="Nom complet" value={name} onChange={e=>setName(e.target.value)} required />
+          <input className="input" placeholder="Téléphone Mobile Money" value={phone} onChange={e=>setPhone(e.target.value)} required />
+          <div className="grid sm:grid-cols-2 gap-4">
+            <input className="input" placeholder="Ville" value={city} onChange={e=>setCity(e.target.value)} required />
+            <select className="input" value={commune} onChange={e=>setCommune(e.target.value)}>
+              {deliveryZones.map(z => <option key={z.name} value={z.name}>{z.name} - {z.fee === 0 ? "Offert" : formatPrice(z.fee)} ({z.delay})</option>)}
+            </select>
+          </div>
+          <input className="input" placeholder="Adresse / Point de repère" value={address} onChange={e=>setAddress(e.target.value)} required />
+
+          <h2 className="font-semibold text-xl pt-4">Code promo</h2>
+          <div className="flex gap-2">
+            <input className="input" placeholder="Code promo" value={promo} onChange={e=>setPromo(e.target.value)} />
+            <button type="button" className="btn-secondary" onClick={()=>setPromoMsg(discount ? `Code ${site.promoLaunch.code} appliqué: -${site.promoLaunch.percent}%` : "Code invalide")}>Appliquer</button>
+          </div>
+          {promoMsg && <div className={`text-sm ${discount ? "text-green-700" : "text-red-600"}`}>{promoMsg}</div>}
+
+          <h2 className="font-semibold text-xl pt-4">Moyen de paiement</h2>
+          {["MTN Mobile Money","Moov Money","Orange Money"].map(m => (
+            <label key={m} className={`flex items-center gap-3 p-4 border rounded-xl cursor-pointer ${payment===m?"border-[var(--rose-deep)] bg-[var(--bg-soft)]":"border-[var(--line)]"}`}>
+              <input type="radio" name="payment" checked={payment===m} onChange={()=>setPayment(m)} /> <span>{m}</span>
+            </label>
+          ))}
+          <div className="bg-[#fff8e8] border border-[#ecdca8] rounded-xl p-4 text-sm text-[#6a5618] space-y-1">
+            <div><strong>Condition de paiement :</strong> payer d&apos;abord <strong>{site.advancePaymentPercent}% d&apos;avance</strong> ({formatPrice(advance)}) pour confirmer la commande. Le reste ({formatPrice(remaining)}) est payable à la livraison/réception.</div>
+            <div>Après confirmation, vous serez redirigé vers WhatsApp pour finaliser le paiement Mobile Money avec Chez Loulou.</div>
+          </div>
+          <button className="btn-primary w-full !py-4">Confirmer la commande - Avance {formatPrice(advance)}</button>
+        </form>
+
+        <div className="card-surface p-6 h-fit">
+          <h2 className="font-semibold text-xl mb-4">Résumé</h2>
+          <div className="space-y-3 text-sm">
+            {cart.map(i => <div key={`${i.product.id}-${i.size}-${i.color}`} className="flex justify-between gap-4"><span>{i.product.name} × {i.quantity}</span><span>{formatPrice(i.product.price*i.quantity)}</span></div>)}
+            <div className="border-t border-[var(--line)] pt-3 flex justify-between"><span>Sous-total</span><span>{formatPrice(cartTotal)}</span></div>
+            <div className="flex justify-between"><span>Livraison ({zone.name}, {zone.delay})</span><span>{shipping===0?"Offerte":formatPrice(shipping)}</span></div>
+            <div className="flex justify-between text-green-700"><span>Réduction {discount?`(${site.promoLaunch.code})`:""}</span><span>-{formatPrice(discount)}</span></div>
+            <div className="flex justify-between font-bold text-base border-t border-[var(--line)] pt-3"><span>Total</span><span>{formatPrice(total)}</span></div>
+            <div className="flex justify-between text-[var(--bordeaux)] font-semibold"><span>Avance {site.advancePaymentPercent}%</span><span>{formatPrice(advance)}</span></div>
+            <div className="flex justify-between"><span>Reste à payer</span><span>{formatPrice(remaining)}</span></div>
+          </div>
+          <p className="text-xs text-[var(--muted)] mt-4">Livraison gratuite dès {formatPrice(site.freeShippingFrom)}. Délais: 24h, 48h, 72h selon zone.</p>
+        </div>
+      </div>
+    </div>
+  );
+}

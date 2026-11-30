@@ -1,0 +1,69 @@
+"use client";
+import { useState, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
+import { useStore } from "@/context/StoreContext";
+import { formatPrice } from "@/data/catalog";
+import Link from "next/link";
+
+function CompteInner() {
+  const { user, login, logout, orders } = useStore();
+  const sp = useSearchParams();
+  const newOrder = sp.get("order");
+  const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
+
+  if (!user) {
+    return (
+      <div className="container-shell section-pad max-w-2xl">
+        <div className="eyebrow">Espace cliente</div>
+        <h1 className="title-display text-5xl mt-2 mb-8">Connexion / Inscription</h1>
+        <form className="card-surface p-6 space-y-4" onSubmit={e=>{e.preventDefault(); login(email, name);}}>
+          <input className="input" placeholder="Nom" value={name} onChange={e=>setName(e.target.value)} />
+          <input className="input" placeholder="Email" type="email" value={email} onChange={e=>setEmail(e.target.value)} required />
+          <button className="btn-primary w-full">Accéder à mon compte</button>
+          <p className="text-xs text-[var(--muted)]">Démo: authentification simplifiée. En production: email/mot de passe, OTP, ou social login.</p>
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <div className="container-shell section-pad">
+      <div className="flex flex-wrap justify-between gap-4 items-end mb-8">
+        <div><div className="eyebrow">Mon compte</div><h1 className="title-display text-5xl mt-2">Bonjour, {user.name}</h1><p className="text-[var(--muted)]">{user.email}</p></div>
+        <button onClick={logout} className="btn-secondary">Se déconnecter</button>
+      </div>
+      {newOrder && <div className="mb-6 p-4 rounded-xl bg-green-50 border border-green-200 text-green-800">Commande {newOrder} confirmée ! Vous recevrez une notification de suivi.</div>}
+      <div className="grid md:grid-cols-3 gap-4 mb-8">
+        {[["Commandes", String(orders.length)], ["Fidélité", "0 pts"], ["Statut", "Membre"]].map(([k,v])=> <div key={k} className="card-surface p-5"><div className="text-sm text-[var(--muted)]">{k}</div><div className="text-2xl font-bold mt-1">{v}</div></div>)}
+      </div>
+      <div className="grid lg:grid-cols-2 gap-6">
+        <div className="card-surface p-6">
+          <h2 className="font-semibold text-xl mb-4">Historique des commandes</h2>
+          {orders.length===0 ? <p className="text-[var(--muted)]">Aucune commande pour le moment.</p> : (
+            <div className="space-y-3">{orders.map(o => (
+              <div key={o.id} className="border border-[var(--line)] rounded-xl p-4">
+                <div className="flex justify-between font-medium"><span>{o.id}</span><span>{formatPrice(o.total)}</span></div>
+                <div className="text-sm text-[var(--muted)]">{new Date(o.date).toLocaleDateString('fr-FR')} • {o.status} • {o.payment}</div>
+              </div>
+            ))}</div>
+          )}
+        </div>
+        <div className="card-surface p-6">
+          <h2 className="font-semibold text-xl mb-4">Services</h2>
+          <div className="space-y-3 text-sm">
+            <Link href="/favoris" className="block p-3 border border-[var(--line)] rounded-xl hover:bg-[var(--bg-soft)]">Mes favoris / Wishlist</Link>
+            <div className="p-3 border border-[var(--line)] rounded-xl">Adresses enregistrées (à configurer)</div>
+            <div className="p-3 border border-[var(--line)] rounded-xl">Notifications & préférences marketing</div>
+            <div className="p-3 border border-[var(--line)] rounded-xl">Retours & remboursements</div>
+            <div className="p-3 border border-[var(--line)] rounded-xl">Programme fidélité — bientôt disponible</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function ComptePage() {
+  return <Suspense fallback={<div className="container-shell section-pad">Chargement...</div>}><CompteInner /></Suspense>;
+}
