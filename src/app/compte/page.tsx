@@ -3,7 +3,12 @@ import { useEffect, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useStore } from "@/context/StoreContext";
 import { formatPrice } from "@/data/catalog";
+import { loyaltyTier, site } from "@/lib/site";
+import { supabase } from "@/lib/supabase";
 import Link from "next/link";
+
+type LoyaltyAccount = { points: number; lifetimePoints: number; updatedAt: string };
+type LoyaltyTransaction = { id: string; points: number; reason: string; createdAt: string };
 
 function CompteInner() {
   const { user, login, signup, logout, orders, refreshOrders } = useStore();
@@ -16,8 +21,48 @@ function CompteInner() {
   const [err, setErr] = useState("");
   const [signedUp, setSignedUp] = useState(false);
   const confirmed = sp.get("confirmed") === "1";
+  const [loyalty, setLoyalty] = useState<LoyaltyAccount | null>(null);
+  const [loyaltyHistory, setLoyaltyHistory] = useState<LoyaltyTransaction[]>([]);
 
   useEffect(() => { void refreshOrders(); }, [refreshOrders]);
+
+  useEffect(() => {
+    if (!supabase || !user) {
+      setLoyalty(null);
+      setLoyaltyHistory([]);
+      return;
+    }
+    let cancelled = false;
+    void Promise.all([
+      supabase
+        .from("loyalty_accounts")
+        .select("points,lifetime_points,updated_at")
+        .eq("user_id", user.id)
+        .maybeSingle(),
+      supabase
+        .from("loyalty_transactions")
+        .select("id,points,reason,created_at")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(10),
+    ]).then(([accountResult, historyResult]) => {
+      if (cancelled) return;
+      if (accountResult.data) {
+        setLoyalty({
+          points: Number(accountResult.data.points) || 0,
+          lifetimePoints: Number(accountResult.data.lifetime_points) || 0,
+          updatedAt: String(accountResult.data.updated_at || ""),
+        });
+      }
+      setLoyaltyHistory((historyResult.data || []).map(t => ({
+        id: String(t.id),
+        points: Number(t.points) || 0,
+        reason: String(t.reason || ""),
+        createdAt: String(t.created_at || ""),
+      })));
+    });
+    return () => { cancelled = true; };
+  }, [user]);
 
   if (!user) {
     return (
@@ -57,7 +102,11 @@ function CompteInner() {
       {confirmed && <div className="mb-6 p-4 rounded-xl bg-green-50 border border-green-200 text-green-800">Email confirmé avec succès. Bienvenue chez Chez Loulou ✨</div>}
       {newOrder && <div className="mb-6 p-4 rounded-xl bg-green-50 border border-green-200 text-green-800">Commande {newOrder} confirmée ! Vous recevrez une notification de suivi.</div>}
       <div className="grid md:grid-cols-3 gap-4 mb-8">
-        {[["Commandes", String(orders.length)], ["Fidélité", "0 pts"], ["Statut", "Membre"]].map(([k,v])=> <div key={k} className="card-surface p-5"><div className="text-sm text-[var(--muted)]">{k}</div><div className="text-2xl font-bold mt-1">{v}</div></div>)}
+        {[
+          ["Commandes", String(orders.length)],
+          ["Fidélité", `${loyalty?.points || 0} pts`],
+          ["Niveau", loyalty ? loyaltyTier(loyalty.lifetimePoints) : "Bronze"],
+        ].map(([k,v])=> <div key={k} className="card-surface p-5"><div className="text-sm text-[var(--muted)]">{k}</div><div className="text-2xl font-bold mt-1">{v}</div></div>)}
       </div>
       <div className="grid lg:grid-cols-2 gap-6">
         <div className="card-surface p-6">
@@ -93,9 +142,56 @@ function CompteInner() {
             <div className="p-3 border border-[var(--line)] rounded-xl">Adresses enregistrées (à configurer)</div>
             <div className="p-3 border border-[var(--line)] rounded-xl">Notifications & préférences marketing</div>
             <div className="p-3 border border-[var(--line)] rounded-xl">Retours & remboursements</div>
-            <div className="p-3 border border-[var(--line)] rounded-xl">Programme fidélité — bientôt disponible</div>
           </div>
         </div>
+      </div>
+
+      <div className="card-surface p-6 mt-6">
+        <div className="eyebrow">Avantages clientes</div>
+        <h2 className="font-semibold text-xl mt-2 mb-4">Mon programme fidélité</h2>
+        <div className="grid sm:grid-cols-3 gap-4">
+          <div className="border border-[var(--line)] rounded-xl p-4">
+            <div className="text-sm text-[var(--muted)]">Points disponibles</div>
+            <div className="text-2xl font-bold text-[var(--bordeaux)] mt-1">{loyalty?.points || 0} pts</div>
+          </div>
+          <div className="border border-[var(--line)] rounded-xl p-4">
+            <div className="text-sm text-[var(--muted)]">Points cumulés</div>
+            <div className="text-2xl font-bold mt-1">{loyalty?.lifetimePoints || 0} pts</div>
+          </div>
+          <div className="border border-[var(--line)] rounded-xl p-4">
+            <div className="text-sm text-[var(--muted)]">Niveau</div>
+            <div className="text-2xl font-bold mt-1">{loyalty ? loyaltyTier(loyalty.lifetimePoints) : "Bronze"}</div>
+          </div>
+        </div>
+        <p className="text-sm text-[var(--muted)] mt-4">
+          Vous gagnez 1 point par tranche de 1 000 FCFA commandée. Utilisez vos points directement au moment du paiement.
+        </p>
+        <div className="grid sm:grid-cols-3 gap-4 mt-4">
+          {site.loyaltyRewards.map(r => (
+            <div key={r.points} className="bg-[var(--bg-soft)] rounded-xl p-4">
+              <div className="font-semibold">{r.points} pts</div>
+              <div className="text-sm text-[var(--muted)] mt-1">= {formatPrice(r.amount)} de réduction</div>
+            </div>
+          ))}
+        </div>
+        <h3 className="font-semibold mt-6 mb-3">Historique des points</h3>
+        {loyaltyHistory.length === 0 ? (
+          <p className="text-sm text-[var(--muted)]">Aucun mouvement pour le moment. Vos premiers points apparaîtront après votre première commande.</p>
+        ) : (
+          <div className="space-y-2">
+            {loyaltyHistory.map(t => (
+              <div key={t.id} className="flex flex-wrap justify-between gap-3 border border-[var(--line)] rounded-xl p-3 text-sm">
+                <div>
+                  <div className="font-medium">{t.reason || "Mouvement fidélité"}</div>
+                  <div className="text-xs text-[var(--muted)] mt-1">{new Date(t.createdAt).toLocaleDateString("fr-FR")}</div>
+                </div>
+                <div className={t.points >= 0 ? "text-green-700 font-semibold" : "text-red-600 font-semibold"}>
+                  {t.points >= 0 ? "+" : ""}{t.points} pts
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

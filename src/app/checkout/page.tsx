@@ -1,9 +1,10 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useStore } from "@/context/StoreContext";
 import { formatPrice } from "@/data/catalog";
 import { site, deliveryZones } from "@/lib/site";
+import { supabase } from "@/lib/supabase";
 
 export default function CheckoutPage() {
   const { cart, cartTotal, placeOrder, user } = useStore();
@@ -17,13 +18,28 @@ export default function CheckoutPage() {
   const [address, setAddress] = useState("");
   const [promo, setPromo] = useState("");
   const [promoMsg, setPromoMsg] = useState("");
+  const [pointsBalance, setPointsBalance] = useState(0);
+  const [rewardPoints, setRewardPoints] = useState(0);
+
+  useEffect(() => {
+    if (!supabase || !user) { setPointsBalance(0); return; }
+    supabase
+      .from("loyalty_accounts")
+      .select("points")
+      .eq("user_id", user.id)
+      .maybeSingle()
+      .then(({ data }) => setPointsBalance(Number(data?.points) || 0));
+  }, [user]);
 
   const zone = deliveryZones.find(z => z.name === commune) || deliveryZones[0];
   const shipping = cartTotal >= site.freeShippingFrom ? 0 : zone.fee;
-  const discount = useMemo(() => {
+  const promoDiscount = useMemo(() => {
     if (promo.trim().toUpperCase() === site.promoLaunch.code) return Math.round(cartTotal * site.promoLaunch.percent / 100);
     return 0;
   }, [promo, cartTotal]);
+  const reward = site.loyaltyRewards.find(r => r.points === rewardPoints);
+  const loyaltyDiscount = reward?.amount || 0;
+  const discount = promoDiscount + loyaltyDiscount;
   const total = Math.max(0, cartTotal - discount + shipping);
   const advance = Math.round(total * site.advancePaymentPercent / 100);
   const remaining = total - advance;
@@ -31,7 +47,9 @@ export default function CheckoutPage() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const order = await placeOrder({
-      payment, shipping, discount, promoCode: discount ? promo.trim().toUpperCase() : undefined,
+      payment, shipping, discount,
+      promoCode: promoDiscount ? promo.trim().toUpperCase() : undefined,
+      loyaltyPoints: rewardPoints,
       customer: { name, phone, email, city, commune, address },
       advancePercent: site.advancePaymentPercent,
     });
@@ -65,9 +83,26 @@ export default function CheckoutPage() {
           <h2 className="font-semibold text-xl pt-4">Code promo</h2>
           <div className="flex gap-2">
             <input className="input" placeholder="Code promo" value={promo} onChange={e=>setPromo(e.target.value)} />
-            <button type="button" className="btn-secondary" onClick={()=>setPromoMsg(discount ? `Code ${site.promoLaunch.code} appliqué: -${site.promoLaunch.percent}%` : "Code invalide")}>Appliquer</button>
+            <button type="button" className="btn-secondary" onClick={()=>setPromoMsg(promoDiscount ? `Code ${site.promoLaunch.code} appliqué: -${site.promoLaunch.percent}%` : "Code invalide")}>Appliquer</button>
           </div>
-          {promoMsg && <div className={`text-sm ${discount ? "text-green-700" : "text-red-600"}`}>{promoMsg}</div>}
+          {promoMsg && <div className={`text-sm ${promoDiscount ? "text-green-700" : "text-red-600"}`}>{promoMsg}</div>}
+
+          <h2 className="font-semibold text-xl pt-4">Points fidélité</h2>
+          {user ? (
+            <div className="space-y-2">
+              <div className="text-sm text-[var(--muted)]">Solde : {pointsBalance} points</div>
+              <select className="input" value={rewardPoints} onChange={e=>setRewardPoints(Number(e.target.value))}>
+                <option value={0}>N&apos;utiliser aucun point</option>
+                {site.loyaltyRewards.map(r => (
+                  <option key={r.points} value={r.points} disabled={r.points > pointsBalance}>
+                    {r.points} pts = -{formatPrice(r.amount)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div className="text-sm text-[var(--muted)]">Connectez-vous pour utiliser vos points fidélité.</div>
+          )}
 
           <h2 className="font-semibold text-xl pt-4">Moyen de paiement</h2>
           {["MTN Mobile Money","Moov Money","Orange Money"].map(m => (
@@ -88,7 +123,7 @@ export default function CheckoutPage() {
             {cart.map(i => <div key={`${i.product.id}-${i.size}-${i.color}`} className="flex justify-between gap-4"><span>{i.product.name} × {i.quantity}</span><span>{formatPrice(i.product.price*i.quantity)}</span></div>)}
             <div className="border-t border-[var(--line)] pt-3 flex justify-between"><span>Sous-total</span><span>{formatPrice(cartTotal)}</span></div>
             <div className="flex justify-between"><span>Livraison ({zone.name}, {zone.delay})</span><span>{shipping===0?"Offerte":formatPrice(shipping)}</span></div>
-            <div className="flex justify-between text-green-700"><span>Réduction {discount?`(${site.promoLaunch.code})`:""}</span><span>-{formatPrice(discount)}</span></div>
+            <div className="flex justify-between text-green-700"><span>Réduction {promoDiscount ? `(${site.promoLaunch.code})` : ""}{loyaltyDiscount ? " (points fidélité)" : ""}</span><span>-{formatPrice(discount)}</span></div>
             <div className="flex justify-between font-bold text-base border-t border-[var(--line)] pt-3"><span>Total</span><span>{formatPrice(total)}</span></div>
             <div className="flex justify-between text-[var(--bordeaux)] font-semibold"><span>Avance {site.advancePaymentPercent}%</span><span>{formatPrice(advance)}</span></div>
             <div className="flex justify-between"><span>Reste à payer</span><span>{formatPrice(remaining)}</span></div>

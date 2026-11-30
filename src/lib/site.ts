@@ -18,7 +18,20 @@ export const site = {
   mobileMoneyNumber2: process.env.NEXT_PUBLIC_MOBILE_MONEY_NUMBER_2 || "0501089777",
   returnWindowHours: 7, // tel qu'indiqué; à confirmer si "7 jours"
   promoLaunch: { code: "B1NV3NU3", percent: 10 },
+  loyaltyPointsPerThousand: 1,
+  loyaltyRewards: [
+    { points: 50, amount: 1000 },
+    { points: 100, amount: 2500 },
+    { points: 250, amount: 7000 },
+  ],
 };
+
+export function loyaltyTier(lifetimePoints: number): string {
+  if (lifetimePoints >= 600) return "Platine";
+  if (lifetimePoints >= 300) return "Or";
+  if (lifetimePoints >= 100) return "Argent";
+  return "Bronze";
+}
 export const deliveryZones = [
   { name: "Cocody", fee: 1000, delay: "24h" },
   { name: "Plateau", fee: 1000, delay: "24h" },

@@ -4,8 +4,9 @@ import { Category, Product, formatPrice } from "@/data/catalog";
 import { useProducts } from "@/context/ProductsContext";
 import { useStore } from "@/context/StoreContext";
 import { supabase } from "@/lib/supabase";
+import { loyaltyTier, site } from "@/lib/site";
 
-const tabs = ["Vue d'ensemble", "Produits", "Commandes", "Clientes", "Marketing", "IA"] as const;
+const tabs = ["Vue d'ensemble", "Produits", "Commandes", "Avis", "Fidélité", "Clientes", "Marketing", "IA"] as const;
 const adminEmails = ["roxanneloulou37@gmail.com", "pacmanghoster@gmail.com"];
 const orderStatuses = ["En attente d'avance", "Avance reçue", "En préparation", "Expédiée", "Livrée", "Annulée", "Retour demandé", "Remboursée"] as const;
 
@@ -43,6 +44,25 @@ type DisplayOrder = {
   commune: string;
   itemsCount: number;
   itemsSummary: string;
+};
+
+type AdminReview = {
+  id: string;
+  productId: string;
+  customerName: string;
+  rating: number;
+  comment: string;
+  photoUrl: string | null;
+  status: string;
+  createdAt: string;
+};
+
+type LoyaltyAccount = {
+  userId: string;
+  email: string;
+  points: number;
+  lifetimePoints: number;
+  updatedAt: string;
 };
 
 function emptyDraft(): Draft {
@@ -88,6 +108,10 @@ export default function AdminPage() {
   const [msg, setMsg] = useState("");
   const [productQuery, setProductQuery] = useState("");
   const [remoteOrders, setRemoteOrders] = useState<DisplayOrder[]>([]);
+  const [reviews, setReviews] = useState<AdminReview[]>([]);
+  const [reviewStatus, setReviewStatus] = useState<"En attente" | "Approuvé" | "Rejeté" | "Tous">("En attente");
+  const [loyaltyAccounts, setLoyaltyAccounts] = useState<LoyaltyAccount[]>([]);
+  const [loyaltyAdjust, setLoyaltyAdjust] = useState<Record<string, string>>({});
 
   const canEdit = Boolean(user && adminEmails.includes(user.email.toLowerCase()));
 
@@ -125,6 +149,67 @@ export default function AdminPage() {
 
   useEffect(() => { void loadOrders(); }, [loadOrders]);
 
+  const loadReviews = useCallback(async () => {
+    if (!supabase || !canEdit) return;
+    const { data, error: fetchError } = await supabase
+      .from("reviews")
+      .select("id,product_id,customer_name,rating,comment,photo_url,status,created_at")
+      .order("created_at", { ascending: false });
+    if (fetchError) {
+      setMsg(`Erreur chargement avis: ${fetchError.message}`);
+      return;
+    }
+    setReviews((data || []).map(r => ({
+      id: String(r.id),
+      productId: String(r.product_id),
+      customerName: String(r.customer_name || "Cliente"),
+      rating: Number(r.rating) || 0,
+      comment: String(r.comment || ""),
+      photoUrl: r.photo_url ? String(r.photo_url) : null,
+      status: String(r.status || "En attente"),
+      createdAt: String(r.created_at || ""),
+    })));
+  }, [canEdit]);
+
+  const loadLoyalty = useCallback(async () => {
+    if (!supabase || !canEdit) return;
+    const { data, error: fetchError } = await supabase
+      .from("loyalty_accounts")
+      .select("user_id,points,lifetime_points,updated_at")
+      .order("points", { ascending: false });
+    if (fetchError) {
+      setMsg(`Erreur chargement fidélité: ${fetchError.message}`);
+      return;
+    }
+    const rows = data || [];
+    const ids = rows.map(r => String(r.user_id));
+    const emailById: Record<string, string> = {};
+    if (ids.length) {
+      const { data: profiles } = await supabase
+        .from("profiles")
+        .select("id,email,full_name")
+        .in("id", ids);
+      (profiles || []).forEach(p => {
+        emailById[String(p.id)] = String(p.email || p.full_name || "");
+      });
+    }
+    setLoyaltyAccounts(rows.map(r => {
+      const userId = String(r.user_id);
+      return {
+        userId,
+        email: emailById[userId] || `Compte ${userId.slice(0, 8)}`,
+        points: Number(r.points) || 0,
+        lifetimePoints: Number(r.lifetime_points) || 0,
+        updatedAt: String(r.updated_at || ""),
+      };
+    }));
+  }, [canEdit]);
+
+  useEffect(() => {
+    void loadReviews();
+    void loadLoyalty();
+  }, [loadReviews, loadLoyalty]);
+
   const displayOrders: DisplayOrder[] = useMemo(() => {
     if (remoteOrders.length) return remoteOrders;
     return orders.map(o => ({
@@ -153,8 +238,9 @@ export default function AdminPage() {
       customers,
       avg: displayOrders.length ? Math.round(revenue / displayOrders.length) : 0,
       stockAlerts: products.filter(p => p.stock < 5).length,
+      pendingReviews: reviews.filter(r => r.status === "En attente").length,
     };
-  }, [displayOrders, products]);
+  }, [displayOrders, products, reviews]);
 
   const visibleProducts = useMemo(() => {
     const q = productQuery.trim().toLowerCase();
@@ -163,6 +249,11 @@ export default function AdminPage() {
       [p.name, p.category, p.subcategory, p.material, ...p.colors].join(" ").toLowerCase().includes(q)
     );
   }, [allProducts, productQuery]);
+
+  const filteredReviews = useMemo(() => {
+    if (reviewStatus === "Tous") return reviews;
+    return reviews.filter(r => r.status === reviewStatus);
+  }, [reviews, reviewStatus]);
 
   const openEdit = (p: Product) => {
     setMsg("");
@@ -253,6 +344,55 @@ export default function AdminPage() {
     setMsg("Statut de la commande mis à jour.");
   };
 
+  const updateReview = async (id: string, status: "Approuvé" | "Rejeté") => {
+    if (!canEdit || !supabase) return;
+    setBusy(true);
+    const { error: updateError } = await supabase
+      .from("reviews")
+      .update({ status })
+      .eq("id", id);
+    setBusy(false);
+    if (updateError) {
+      setMsg(`Erreur mise à jour avis: ${updateError.message}`);
+      return;
+    }
+    setReviews(prev => prev.map(r => r.id === id ? { ...r, status } : r));
+    setMsg(status === "Approuvé" ? "Avis publié sur la fiche produit." : "Avis rejeté.");
+  };
+
+  const deleteReview = async (id: string) => {
+    if (!canEdit || !supabase || !window.confirm("Supprimer définitivement cet avis ?")) return;
+    setBusy(true);
+    const { error: deleteError } = await supabase.from("reviews").delete().eq("id", id);
+    setBusy(false);
+    if (deleteError) {
+      setMsg(`Erreur suppression avis: ${deleteError.message}`);
+      return;
+    }
+    setReviews(prev => prev.filter(r => r.id !== id));
+    setMsg("Avis supprimé.");
+  };
+
+  const adjustPoints = async (userId: string) => {
+    if (!canEdit || !supabase) return;
+    const points = Number(loyaltyAdjust[userId]);
+    if (!points) { setMsg("Saisissez un nombre de points (positif ou négatif)."); return; }
+    setBusy(true);
+    const { error: rpcError } = await supabase.rpc("adjust_loyalty_points", {
+      p_user_id: userId,
+      p_points: points,
+      p_reason: "Ajustement admin",
+    });
+    setBusy(false);
+    if (rpcError) {
+      setMsg(`Erreur ajustement fidélité: ${rpcError.message}`);
+      return;
+    }
+    setLoyaltyAdjust(prev => ({ ...prev, [userId]: "" }));
+    setMsg(`${points > 0 ? `${points} points ajoutés` : `${Math.abs(points)} points retirés`}.`);
+    void loadLoyalty();
+  };
+
   return (
     <div className="container-shell section-pad">
       <div className="flex flex-wrap justify-between gap-4 items-end mb-8">
@@ -281,13 +421,14 @@ export default function AdminPage() {
 
       {tab === "Vue d'ensemble" && (
         <div className="space-y-6">
-          <div className="grid sm:grid-cols-2 xl:grid-cols-5 gap-4">
+          <div className="grid sm:grid-cols-2 xl:grid-cols-6 gap-4">
             {[
               ["Chiffre d'affaires", formatPrice(stats.revenue)],
               ["Commandes", String(stats.orders)],
               ["Clientes", String(stats.customers)],
               ["Panier moyen", formatPrice(stats.avg)],
               ["Alertes stock", String(stats.stockAlerts)],
+              ["Avis à modérer", String(stats.pendingReviews)],
             ].map(([k, v]) => (
               <div key={k} className="card-surface p-5"><div className="text-sm text-[var(--muted)]">{k}</div><div className="text-2xl font-bold mt-1">{v}</div></div>
             ))}
@@ -423,10 +564,147 @@ export default function AdminPage() {
         </div>
       )}
 
+      {tab === "Avis" && (
+        <div className="card-surface p-6">
+          <div className="flex flex-wrap justify-between gap-3 mb-4">
+            <h2 className="font-semibold text-xl">Avis clients ({filteredReviews.length})</h2>
+            <div className="flex gap-2">
+              <select
+                className="input !py-2 text-sm"
+                value={reviewStatus}
+                onChange={e => setReviewStatus(e.target.value as typeof reviewStatus)}
+              >
+                <option value="En attente">En attente</option>
+                <option value="Approuvé">Approuvés</option>
+                <option value="Rejeté">Rejetés</option>
+                <option value="Tous">Tous</option>
+              </select>
+              <button className="btn-secondary !py-2 !px-4 text-sm" onClick={() => void loadReviews()}>Actualiser</button>
+            </div>
+          </div>
+          {filteredReviews.length === 0 ? (
+            <p className="text-[var(--muted)]">Aucun avis dans cette catégorie.</p>
+          ) : (
+            <div className="space-y-3">
+              {filteredReviews.map(r => {
+                const photo = r.photoUrl && /^(https?:\/\/|\/)/.test(r.photoUrl) ? r.photoUrl : "";
+                const productName = allProducts.find(p => p.id === r.productId)?.name || r.productId;
+                return (
+                  <div key={r.id} className="border border-[var(--line)] rounded-xl p-4">
+                    <div className="flex flex-wrap justify-between gap-3">
+                      <div>
+                        <div className="font-medium">{r.customerName}</div>
+                        <div className="text-xs text-[var(--muted)] mt-1">
+                          {productName} • {new Date(r.createdAt).toLocaleDateString("fr-FR")}
+                        </div>
+                        <div className="text-[var(--rose-deep)] text-sm mt-1">
+                          {"★".repeat(r.rating)}{"☆".repeat(5 - r.rating)}
+                        </div>
+                      </div>
+                      <span className={`badge h-fit ${r.status === "Approuvé" ? "bg-green-50 text-green-700" : r.status === "Rejeté" ? "bg-red-50 text-red-700" : "bg-[#fff8e8] text-[#6a5618]"}`}>{r.status}</span>
+                    </div>
+                    <p className="text-sm text-[var(--muted)] mt-3 leading-6">{r.comment}</p>
+                    {photo && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={photo} alt="Photo envoyée par la cliente" className="mt-3 w-24 h-24 object-cover rounded-xl border border-[var(--line)]" />
+                    )}
+                    <div className="flex flex-wrap gap-2 mt-4">
+                      <button
+                        className="btn-primary !py-2 !px-4 text-xs"
+                        onClick={() => void updateReview(r.id, "Approuvé")}
+                        disabled={busy || r.status === "Approuvé"}
+                      >
+                        Approuver
+                      </button>
+                      <button
+                        className="btn-secondary !py-2 !px-4 text-xs"
+                        onClick={() => void updateReview(r.id, "Rejeté")}
+                        disabled={busy || r.status === "Rejeté"}
+                      >
+                        Rejeter
+                      </button>
+                      <button
+                        className="text-red-600 hover:underline text-xs px-2"
+                        onClick={() => void deleteReview(r.id)}
+                        disabled={busy}
+                      >
+                        Supprimer
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === "Fidélité" && (
+        <div className="space-y-6">
+          <div className="card-surface p-6">
+            <div className="eyebrow">Programme fidélité</div>
+            <h2 className="font-semibold text-xl mt-2">Récompenses actives</h2>
+            <p className="text-sm text-[var(--muted)] mt-2">
+              1 point gagné par tranche de 1 000 FCFA commandée. Niveaux : Bronze, Argent, Or, Platine.
+            </p>
+            <div className="grid sm:grid-cols-3 gap-4 mt-4">
+              {site.loyaltyRewards.map(r => (
+                <div key={r.points} className="border border-[var(--line)] rounded-xl p-4">
+                  <div className="text-2xl font-bold text-[var(--bordeaux)]">{r.points} pts</div>
+                  <div className="text-sm text-[var(--muted)] mt-1">= {formatPrice(r.amount)} de réduction</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="card-surface p-6">
+            <div className="flex flex-wrap justify-between gap-3 mb-4">
+              <h2 className="font-semibold text-xl">Comptes clientes ({loyaltyAccounts.length})</h2>
+              <button className="btn-secondary !py-2 !px-4 text-sm" onClick={() => void loadLoyalty()}>Actualiser</button>
+            </div>
+            {loyaltyAccounts.length === 0 ? (
+              <p className="text-[var(--muted)]">Aucun compte fidélité pour le moment. Les points sont créés automatiquement après la première commande d&apos;une cliente connectée.</p>
+            ) : (
+              <div className="space-y-3">
+                {loyaltyAccounts.map(a => (
+                  <div key={a.userId} className="border border-[var(--line)] rounded-xl p-4 flex flex-wrap justify-between gap-4">
+                    <div>
+                      <div className="font-medium">{a.email}</div>
+                      <div className="text-sm text-[var(--muted)] mt-1">
+                        {a.points} pts disponibles • {a.lifetimePoints} pts cumulés • Niveau {loyaltyTier(a.lifetimePoints)}
+                      </div>
+                      <div className="text-xs text-[var(--muted)] mt-1">
+                        Mis à jour le {new Date(a.updatedAt).toLocaleDateString("fr-FR")}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        className="input w-28 !py-1 text-xs"
+                        type="number"
+                        placeholder="+/- pts"
+                        value={loyaltyAdjust[a.userId] || ""}
+                        onChange={e => setLoyaltyAdjust(prev => ({ ...prev, [a.userId]: e.target.value }))}
+                      />
+                      <button
+                        className="btn-secondary !py-2 !px-4 text-xs"
+                        onClick={() => void adjustPoints(a.userId)}
+                        disabled={busy}
+                      >
+                        Ajuster
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {tab === "Clientes" && (
         <div className="card-surface p-6">
           <h2 className="font-semibold text-xl mb-4">Clientes</h2>
-          <p className="text-[var(--muted)]">Comptes gérés par Supabase Auth. Les clientes peuvent s’inscrire, se connecter, voir leurs commandes et leurs favoris. Segmentation, fidélité et réclamations restent à connecter.</p>
+          <p className="text-[var(--muted)]">Comptes gérés par Supabase Auth. Les clientes peuvent s’inscrire, se connecter, voir leurs commandes, leurs favoris et leur programme fidélité. Segmentation avancée et réclamations restent à connecter.</p>
         </div>
       )}
 

@@ -37,7 +37,7 @@ type StoreCtx = {
   login: (email: string, password: string) => Promise<{ error?: string }>;
   signup: (email: string, password: string, name: string) => Promise<{ error?: string }>;
   logout: () => void;
-  placeOrder: (data: { payment: string; shipping: number; discount?: number; promoCode?: string; customer?: Order["customer"]; advancePercent?: number }) => Promise<Order | null>;
+  placeOrder: (data: { payment: string; shipping: number; discount?: number; promoCode?: string; loyaltyPoints?: number; customer?: Order["customer"]; advancePercent?: number }) => Promise<Order | null>;
 };
 
 const Ctx = createContext<StoreCtx | null>(null);
@@ -182,6 +182,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         items: cart.map(i => ({ id: i.product.id, name: i.product.name, price: i.product.price, qty: i.quantity, size: i.size, color: i.color, image: i.product.images[0] })),
       });
       if (error) console.error("Erreur enregistrement commande Supabase:", error.message);
+    }
+
+    if (supabase && user && data.loyaltyPoints) {
+      const { error: redeemError } = await supabase.rpc("redeem_loyalty_points", {
+        p_points: data.loyaltyPoints,
+        p_reason: `Commande ${id}`,
+      });
+      if (redeemError) console.error("Erreur utilisation points fidélité:", redeemError.message);
     }
 
     const customerEmail = data.customer?.email || user?.email || "";
