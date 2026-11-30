@@ -2,11 +2,12 @@
 import Link from "next/link";
 import { Product, formatPrice } from "@/data/catalog";
 import { useStore } from "@/context/StoreContext";
+import { imageSrc } from "@/lib/images";
 
 export function ProductCard({ product }: { product: Product }) {
   const { toggleWishlist, wishlist, addToCart } = useStore();
   const liked = wishlist.includes(product.id);
-  const img = encodeURI(product.images?.[0] || "");
+  const img = imageSrc(product.images?.[0]);
   return (
     <div className="card-surface overflow-hidden group">
       <div className="relative aspect-[4/5] bg-[var(--bg-soft)] overflow-hidden">

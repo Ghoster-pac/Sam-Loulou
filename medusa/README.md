@@ -1,0 +1,91 @@
+# Backend Medusa — Chez Loulou
+
+Catalogue Medusa v2 pour la boutique Chez Loulou. Le storefront Next.js lit
+Medusa **en priorité** dès que `NEXT_PUBLIC_MEDUSA_BACKEND_URL` et
+`NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY` sont renseignés, puis retombe sur Supabase
+puis sur le catalogue local.
+
+## Prérequis
+
+- Node.js `^20.19.0 || >=22.12.0` (testé avec Node `v20.19.2`)
+- PostgreSQL (Supabase Postgres ou base dédiée)
+- Redis optionnel (recommandé en production)
+
+## Installation
+
+```bash
+cd medusa
+cp .env.example .env
+# Renseigner MEDUSA_DATABASE_URL, JWT_SECRET, COOKIE_SECRET,
+# MEDUSA_BACKEND_URL et MEDUSA_STOREFRONT_URL
+npm install
+```
+
+> `MEDUSA_STOREFRONT_URL` doit pointer vers l'URL publique du storefront AVANT
+> le seed : les images produits sont enregistrées avec cette base d'URL.
+
+## Migrations
+
+```bash
+npm run migrate
+```
+
+## Seed du catalogue (88 produits)
+
+```bash
+npm run seed
+```
+
+Le script :
+
+1. lit `../src/data/catalog.ts` (les 88 produits existants) ;
+2. crée la région `Côte d'Ivoire` (`xof` / `ci`) si absente ;
+3. récupère le canal `Default Sales Channel` et le profil d'expédition par défaut ;
+4. crée les produits manquants (le seed est idempotent par `handle`).
+
+## Lancer le backend
+
+```bash
+npm run dev     # développement, http://localhost:9000
+npm run build
+npm run start   # production
+```
+
+## Créer l'utilisateur admin
+
+```bash
+npx medusa user -e roxanneloulou37@gmail.com -p 'MotDePasseFort'
+```
+
+Admin : `http://localhost:9000/app`
+
+## Créer la publishable API key
+
+1. Ouvrir Medusa Admin → **Settings → Publishable API Keys**.
+2. Créer une clé.
+3. La **lier au canal `Default Sales Channel`** (étape indispensable : sans lien,
+   le storefront reçoit zéro produit).
+4. Copier la clé `pk_...` dans le `.env.local` du storefront :
+
+```bash
+NEXT_PUBLIC_MEDUSA_BACKEND_URL=http://localhost:9000
+NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=pk_...
+```
+
+## Déploiement
+
+Le backend Medusa doit être déployé **séparément** du storefront Vercel
+(Railway, Render, Fly.io, VPS, Medusa Cloud…). Vercel ne convient pas au serveur
+Medusa long-running.
+
+Après déploiement :
+
+- `MEDUSA_BACKEND_URL` / `MEDUSA_STOREFRONT_URL` = URLs publiques ;
+- CORS : `MEDUSA_STOREFRONT_URL` doit correspondre au domaine Vercel
+  (`https://cheloulou2.vercel.app`) ;
+- côté Vercel, renseigner `NEXT_PUBLIC_MEDUSA_BACKEND_URL`,
+  `NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY` et éventuellement
+  `NEXT_PUBLIC_MEDUSA_ADMIN_URL`.
+
+Tant que ces variables ne sont pas renseignées, la boutique continue de
+fonctionner avec Supabase et le catalogue local.

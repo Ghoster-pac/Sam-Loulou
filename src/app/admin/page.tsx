@@ -4,6 +4,7 @@ import { Category, Product, formatPrice } from "@/data/catalog";
 import { useProducts } from "@/context/ProductsContext";
 import { useStore } from "@/context/StoreContext";
 import { supabase } from "@/lib/supabase";
+import { medusaAdminUrl } from "@/lib/medusa";
 import { loyaltyTier, site } from "@/lib/site";
 
 const tabs = ["Vue d'ensemble", "Produits", "Commandes", "Avis", "Fidélité", "Clientes", "Marketing", "IA"] as const;
@@ -102,6 +103,7 @@ function slugify(value: string): string {
 export default function AdminPage() {
   const { products, allProducts, loading, source, error, saveProduct, archiveProduct, deleteProduct } = useProducts();
   const { user, orders, refreshOrders } = useStore();
+  const medusaManaged = source === "medusa";
   const [tab, setTab] = useState<typeof tabs[number]>("Vue d'ensemble");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -402,7 +404,12 @@ export default function AdminPage() {
           <p className="text-[var(--muted)] mt-2">Gestion boutique, commandes, stocks, marketing et IA.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <div className="badge bg-[#fff0e8] text-[var(--bordeaux)]">Source: {source === "supabase" ? "Supabase" : "Données locales"}</div>
+          <div className="badge bg-[#fff0e8] text-[var(--bordeaux)]">Source: {source === "medusa" ? "Medusa" : source === "supabase" ? "Supabase" : "Données locales"}</div>
+          {source === "medusa" && medusaAdminUrl && (
+            <a className="badge bg-[var(--bordeaux)] text-white" href={medusaAdminUrl} target="_blank" rel="noopener noreferrer">
+              Ouvrir Medusa Admin ↗
+            </a>
+          )}
           {loading && <div className="badge bg-[#f3efe9] text-[var(--muted)]">Chargement...</div>}
         </div>
       </div>
@@ -451,7 +458,20 @@ export default function AdminPage() {
 
       {tab === "Produits" && (
         <div className="space-y-6">
-          {draft && (
+          {medusaManaged && (
+            <div className="card-surface p-5 border-l-4 border-[var(--bordeaux)] text-sm">
+              <p className="font-medium mb-1">Catalogue géré par Medusa</p>
+              <p className="text-[var(--muted)]">
+                Les produits sont administrés depuis Medusa Admin. Le CRUD intégré est désactivé pour éviter les conflits de synchronisation.
+              </p>
+              {medusaAdminUrl && (
+                <a className="btn-primary !py-2 !px-4 text-sm inline-block mt-3" href={medusaAdminUrl} target="_blank" rel="noopener noreferrer">
+                  Ouvrir Medusa Admin ↗
+                </a>
+              )}
+            </div>
+          )}
+          {draft && !medusaManaged && (
             <div className="card-surface p-6">
               <div className="flex justify-between items-center mb-4">
                 <h2 className="font-semibold text-xl">{allProducts.some(p => p.id === draft.id) ? "Modifier le produit" : "Nouveau produit"}</h2>
@@ -488,7 +508,9 @@ export default function AdminPage() {
               <h2 className="font-semibold text-xl">Produits ({visibleProducts.length})</h2>
               <div className="flex gap-2">
                 <input className="input w-56" placeholder="Rechercher..." value={productQuery} onChange={e => setProductQuery(e.target.value)} />
-                <button className="btn-primary !py-2 !px-4 text-sm" onClick={() => { setMsg(""); setDraft(emptyDraft()); }}>+ Ajouter produit</button>
+                {!medusaManaged && (
+                  <button className="btn-primary !py-2 !px-4 text-sm" onClick={() => { setMsg(""); setDraft(emptyDraft()); }}>+ Ajouter produit</button>
+                )}
               </div>
             </div>
             <div className="max-h-[560px] overflow-auto">
@@ -503,11 +525,19 @@ export default function AdminPage() {
                       <td>{p.stock}</td>
                       <td>{p.active === false ? "Archivé" : (p.stock > 0 ? "Actif" : "Rupture")}</td>
                       <td className="space-y-1">
-                        <div className="flex gap-2">
-                          <button className="text-[var(--bordeaux)] hover:underline" onClick={() => openEdit(p)}>Modifier</button>
-                          <button className="text-[var(--muted)] hover:underline" onClick={() => handleArchive(p)}>{p.active === false ? "Réactiver" : "Archiver"}</button>
-                          <button className="text-red-600 hover:underline" onClick={() => handleDelete(p)}>Supprimer</button>
-                        </div>
+                        {medusaManaged ? (
+                          medusaAdminUrl ? (
+                            <a className="text-[var(--bordeaux)] hover:underline" href={medusaAdminUrl} target="_blank" rel="noopener noreferrer">Gérer dans Medusa ↗</a>
+                          ) : (
+                            <span className="text-[var(--muted)]">Géré via Medusa</span>
+                          )
+                        ) : (
+                          <div className="flex gap-2">
+                            <button className="text-[var(--bordeaux)] hover:underline" onClick={() => openEdit(p)}>Modifier</button>
+                            <button className="text-[var(--muted)] hover:underline" onClick={() => handleArchive(p)}>{p.active === false ? "Réactiver" : "Archiver"}</button>
+                            <button className="text-red-600 hover:underline" onClick={() => handleDelete(p)}>Supprimer</button>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   ))}

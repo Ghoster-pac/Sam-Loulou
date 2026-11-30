@@ -1,0 +1,25 @@
+{
+  "name": "chez-loulou-medusa",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Backend Medusa pour Chez Loulou (catalogue)",
+  "scripts": {
+    "dev": "medusa develop",
+    "build": "medusa build",
+    "start": "medusa start",
+    "migrate": "medusa db:migrate",
+    "seed": "medusa exec ./src/scripts/seed-chezloulou.ts",
+    "admin:user": "medusa user"
+  },
+  "dependencies": {
+    "@medusajs/admin-sdk": "2.20.0",
+    "@medusajs/framework": "2.20.0",
+    "@medusajs/medusa": "2.20.0",
+    "@medusajs/cli": "2.20.0",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "ts-node": "10.9.2",
+    "typescript": "5.9.3"
+  }
+}

@@ -7,6 +7,7 @@ import { useProducts } from "@/context/ProductsContext";
 import { useStore } from "@/context/StoreContext";
 import { ProductCard } from "@/components/ProductCard";
 import { supabase } from "@/lib/supabase";
+import { imageSrc } from "@/lib/images";
 
 type Review = {
   id: string;
@@ -92,7 +93,7 @@ export default function ProductClient() {
       <div className="grid lg:grid-cols-2 gap-10">
         <div className="card-surface overflow-hidden bg-[var(--bg-soft)]">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={encodeURI(product.images?.[0] || "")} alt={product.name} className="w-full h-full object-cover aspect-[4/5]" />
+          <img src={imageSrc(product.images?.[0])} alt={product.name} className="w-full h-full object-cover aspect-[4/5]" />
         </div>
         <div>
           <div className="eyebrow">{product.category} • {product.subcategory}</div>

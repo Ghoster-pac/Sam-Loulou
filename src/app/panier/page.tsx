@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useStore } from "@/context/StoreContext";
 import { formatPrice } from "@/data/catalog";
+import { imageSrc } from "@/lib/images";
 
 export default function PanierPage() {
   const { cart, removeFromCart, updateQty, cartTotal } = useStore();
@@ -18,7 +19,7 @@ export default function PanierPage() {
             {cart.map(item => (
               <div key={`${item.product.id}-${item.size}-${item.color}`} className="card-surface p-4 flex gap-4 items-center">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={encodeURI(item.product.images[0])} alt={item.product.name} className="w-24 h-28 object-cover rounded-xl bg-[var(--bg-soft)]" />
+                <img src={imageSrc(item.product.images[0])} alt={item.product.name} className="w-24 h-28 object-cover rounded-xl bg-[var(--bg-soft)]" />
                 <div className="flex-1">
                   <div className="font-semibold">{item.product.name}</div>
                   <div className="text-sm text-[var(--muted)]">{item.color} / {item.size}</div>

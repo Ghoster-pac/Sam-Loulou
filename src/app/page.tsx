@@ -4,6 +4,7 @@ import { formatPrice } from "@/data/catalog";
 import { useProducts } from "@/context/ProductsContext";
 import { ProductCard } from "@/components/ProductCard";
 import { CampaignBanner } from "@/components/CampaignBanner";
+import { imageSrc } from "@/lib/images";
 
 export default function Home() {
   const { products } = useProducts();
@@ -11,9 +12,9 @@ export default function Home() {
   const tendances = products.filter(p => p.isTrending).slice(0, 8);
   const promos = products.filter(p => p.oldPrice).slice(0, 4);
   const hero = products[0];
-  const heroImg = encodeURI(hero?.images?.[0] || "");
-  const shoeImg = encodeURI(products.find(p=>p.category==="Chaussures")?.images?.[0] || heroImg);
-  const bagImg = encodeURI(products.find(p=>p.category==="Sacs & Accessoires")?.images?.[0] || heroImg);
+  const heroImg = imageSrc(hero?.images?.[0]);
+  const shoeImg = imageSrc(products.find(p=>p.category==="Chaussures")?.images?.[0]) || heroImg;
+  const bagImg = imageSrc(products.find(p=>p.category==="Sacs & Accessoires")?.images?.[0]) || heroImg;
 
   return (
     <div>

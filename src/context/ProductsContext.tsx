@@ -2,6 +2,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Category, Product, products as fallbackProducts } from "@/data/catalog";
 import { supabase } from "@/lib/supabase";
+import { fetchMedusaCatalog } from "@/lib/medusa-catalog";
+import { isMedusaConfigured } from "@/lib/medusa";
 
 type ProductInput = Omit<Product, "currency" | "rating" | "reviews"> & {
   currency?: "XOF";
@@ -13,7 +15,7 @@ type ProductsCtx = {
   products: Product[];
   allProducts: Product[];
   loading: boolean;
-  source: "local" | "supabase";
+  source: "local" | "supabase" | "medusa";
   error: string | null;
   refresh: () => Promise<void>;
   saveProduct: (product: ProductInput) => Promise<{ error?: string }>;
@@ -22,6 +24,9 @@ type ProductsCtx = {
 };
 
 const Ctx = createContext<ProductsCtx | null>(null);
+
+const MEDUSA_EDIT_ERROR =
+  "Catalogue géré par Medusa. Modifiez les produits depuis Medusa Admin.";
 
 function str(v: unknown, fallback = ""): string {
   return v === null || v === undefined ? fallback : String(v);
@@ -93,37 +98,57 @@ function productToRow(p: ProductInput, active: boolean) {
 export function ProductsProvider({ children }: { children: React.ReactNode }) {
   const [allProducts, setAllProducts] = useState<Product[]>(fallbackProducts);
   const [loading, setLoading] = useState(false);
-  const [source, setSource] = useState<"local" | "supabase">("local");
+  const [source, setSource] = useState<"local" | "supabase" | "medusa">("local");
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    if (!supabase) {
+    if (!isMedusaConfigured && !supabase) {
       setSource("local");
       setError(null);
       return;
     }
     setLoading(true);
-    try {
-      const { data, error: fetchError } = await supabase
-        .from("products")
-        .select("*")
-        .order("created_at", { ascending: false });
-      if (fetchError) throw fetchError;
-      if (Array.isArray(data) && data.length) {
-        setAllProducts(data.map(row => rowToProduct(row as Record<string, unknown>)));
-        setSource("supabase");
-        setError(null);
-      } else {
-        setAllProducts(fallbackProducts);
-        setSource("local");
+
+    // 1. Medusa est prioritaire quand il est configuré et répond.
+    if (isMedusaConfigured) {
+      try {
+        const medusaProducts = await fetchMedusaCatalog();
+        if (medusaProducts.length) {
+          setAllProducts(medusaProducts);
+          setSource("medusa");
+          setError(null);
+          setLoading(false);
+          return;
+        }
+      } catch {
+        // Silencieux : on retombe sur Supabase puis le catalogue local.
       }
-    } catch (e) {
-      setAllProducts(fallbackProducts);
-      setSource("local");
-      setError(e instanceof Error ? e.message : "Impossible de charger les produits Supabase");
-    } finally {
-      setLoading(false);
     }
+
+    // 2. Repli Supabase.
+    if (supabase) {
+      try {
+        const { data, error: fetchError } = await supabase
+          .from("products")
+          .select("*")
+          .order("created_at", { ascending: false });
+        if (fetchError) throw fetchError;
+        if (Array.isArray(data) && data.length) {
+          setAllProducts(data.map(row => rowToProduct(row as Record<string, unknown>)));
+          setSource("supabase");
+          setError(null);
+          setLoading(false);
+          return;
+        }
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Impossible de charger les produits Supabase");
+      }
+    }
+
+    // 3. Repli catalogue local.
+    setAllProducts(fallbackProducts);
+    setSource("local");
+    setLoading(false);
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);
@@ -133,7 +158,10 @@ export function ProductsProvider({ children }: { children: React.ReactNode }) {
     [allProducts]
   );
 
+  const medusaManaged = source === "medusa";
+
   const saveProduct = useCallback(async (product: ProductInput) => {
+    if (medusaManaged) return { error: MEDUSA_EDIT_ERROR };
     if (!supabase) return { error: "Supabase non configuré" };
     const { error: saveError } = await supabase
       .from("products")
@@ -141,9 +169,10 @@ export function ProductsProvider({ children }: { children: React.ReactNode }) {
     if (saveError) return { error: saveError.message };
     await refresh();
     return {};
-  }, [refresh]);
+  }, [refresh, medusaManaged]);
 
   const archiveProduct = useCallback(async (id: string, active: boolean) => {
+    if (medusaManaged) return { error: MEDUSA_EDIT_ERROR };
     if (!supabase) return { error: "Supabase non configuré" };
     const { error: updateError } = await supabase
       .from("products")
@@ -152,9 +181,10 @@ export function ProductsProvider({ children }: { children: React.ReactNode }) {
     if (updateError) return { error: updateError.message };
     await refresh();
     return {};
-  }, [refresh]);
+  }, [refresh, medusaManaged]);
 
   const deleteProduct = useCallback(async (id: string) => {
+    if (medusaManaged) return { error: MEDUSA_EDIT_ERROR };
     if (!supabase) return { error: "Supabase non configuré" };
     const { error: deleteError } = await supabase
       .from("products")
@@ -163,7 +193,7 @@ export function ProductsProvider({ children }: { children: React.ReactNode }) {
     if (deleteError) return { error: deleteError.message };
     await refresh();
     return {};
-  }, [refresh]);
+  }, [refresh, medusaManaged]);
 
   const value = useMemo(() => ({
     products,
