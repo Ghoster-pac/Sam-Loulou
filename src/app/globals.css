@@ -17,8 +17,8 @@
 @theme inline {
   --color-background: var(--bg);
   --color-foreground: var(--text);
-  --font-sans: var(--font-body);
-  --font-serif: var(--font-display);
+  --font-sans: Georgia, "Times New Roman", serif;
+  --font-serif: Georgia, "Times New Roman", serif;
 }
 
 * { box-sizing: border-box; }
@@ -26,7 +26,7 @@ html { scroll-behavior: smooth; }
 body {
   background: var(--bg);
   color: var(--text);
-  font-family: var(--font-body), sans-serif;
+  font-family: Georgia, "Times New Roman", serif;
   margin: 0;
 }
 
@@ -37,7 +37,7 @@ button { font: inherit; }
 .eyebrow {
   font-size: .78rem; letter-spacing: .22em; text-transform: uppercase; color: var(--rose-deep); font-weight: 600;
 }
-.title-display { font-family: var(--font-display), serif; line-height: 1.08; letter-spacing: -0.02em; }
+.title-display { font-family: Georgia, "Times New Roman", serif; line-height: 1.08; letter-spacing: -0.02em; }
 .card-surface {
   background: var(--surface); border: 1px solid var(--line); border-radius: 1.25rem; box-shadow: var(--shadow);
 }
