@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Category, Product, formatPrice } from "@/data/catalog";
 import { useProducts } from "@/context/ProductsContext";
 import { useStore } from "@/context/StoreContext";
@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabase";
 
 const tabs = ["Vue d'ensemble", "Produits", "Commandes", "Clientes", "Marketing", "IA"] as const;
 const adminEmails = ["roxanneloulou37@gmail.com", "pacmanghoster@gmail.com"];
+const orderStatuses = ["En attente d'avance", "Avance reçue", "En préparation", "Expédiée", "Livrée", "Annulée", "Retour demandé", "Remboursée"] as const;
 
 type Draft = {
   id: string;
@@ -37,7 +38,11 @@ type DisplayOrder = {
   payment: string;
   status: string;
   customer: string;
+  phone: string;
+  email: string;
   commune: string;
+  itemsCount: number;
+  itemsSummary: string;
 };
 
 function emptyDraft(): Draft {
@@ -76,7 +81,7 @@ function slugify(value: string): string {
 
 export default function AdminPage() {
   const { products, allProducts, loading, source, error, saveProduct, archiveProduct, deleteProduct } = useProducts();
-  const { user, orders } = useStore();
+  const { user, orders, refreshOrders } = useStore();
   const [tab, setTab] = useState<typeof tabs[number]>("Vue d'ensemble");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -86,29 +91,39 @@ export default function AdminPage() {
 
   const canEdit = Boolean(user && adminEmails.includes(user.email.toLowerCase()));
 
-  useEffect(() => {
+  const loadOrders = useCallback(async () => {
     if (!supabase || !canEdit) return;
-    supabase
+    const { data, error: fetchError } = await supabase
       .from("orders")
-      .select("id,created_at,total,advance,remaining,payment_method,status,customer_name,commune")
-      .order("created_at", { ascending: false })
-      .then(({ data, error: fetchError }) => {
-        if (fetchError) return;
-        if (Array.isArray(data)) {
-          setRemoteOrders(data.map(o => ({
-            id: String(o.id),
-            date: String(o.created_at),
-            total: Number(o.total) || 0,
-            advance: Number(o.advance) || 0,
-            remaining: Number(o.remaining) || 0,
-            payment: String(o.payment_method || ""),
-            status: String(o.status || ""),
-            customer: String(o.customer_name || ""),
-            commune: String(o.commune || ""),
-          })));
-        }
-      });
+      .select("id,created_at,total,advance,remaining,payment_method,status,customer_name,customer_phone,customer_email,commune,items")
+      .order("created_at", { ascending: false });
+    if (fetchError) {
+      setMsg(`Erreur chargement commandes: ${fetchError.message}`);
+      return;
+    }
+    if (Array.isArray(data)) {
+      setRemoteOrders(data.map(o => {
+        const items = Array.isArray(o.items) ? o.items as Array<{ name?: string; qty?: number }> : [];
+        return {
+          id: String(o.id),
+          date: String(o.created_at),
+          total: Number(o.total) || 0,
+          advance: Number(o.advance) || 0,
+          remaining: Number(o.remaining) || 0,
+          payment: String(o.payment_method || ""),
+          status: String(o.status || ""),
+          customer: String(o.customer_name || ""),
+          phone: String(o.customer_phone || ""),
+          email: String(o.customer_email || ""),
+          commune: String(o.commune || ""),
+          itemsCount: items.length,
+          itemsSummary: items.slice(0, 3).map(i => `${i.name || "Article"} ×${i.qty || 1}`).join(", "),
+        };
+      }));
+    }
   }, [canEdit]);
+
+  useEffect(() => { void loadOrders(); }, [loadOrders]);
 
   const displayOrders: DisplayOrder[] = useMemo(() => {
     if (remoteOrders.length) return remoteOrders;
@@ -121,7 +136,11 @@ export default function AdminPage() {
       payment: o.payment,
       status: o.status,
       customer: o.customer?.name || "Cliente",
+      phone: o.customer?.phone || "",
+      email: o.customer?.email || "",
       commune: o.customer?.commune || "",
+      itemsCount: o.items?.length || 0,
+      itemsSummary: (o.items || []).slice(0, 3).map(i => `${i.name} ×${i.qty}`).join(", "),
     }));
   }, [remoteOrders, orders]);
 
@@ -215,6 +234,23 @@ export default function AdminPage() {
     if (!window.confirm(`Supprimer définitivement « ${p.name} » ?`)) return;
     const result = await deleteProduct(p.id);
     setMsg(result.error ? `Erreur: ${result.error}` : "Produit supprimé.");
+  };
+
+  const handleOrderStatus = async (id: string, status: string) => {
+    if (!canEdit || !supabase) return;
+    setBusy(true);
+    const { error: updateError } = await supabase
+      .from("orders")
+      .update({ status })
+      .eq("id", id);
+    setBusy(false);
+    if (updateError) {
+      setMsg(`Erreur mise à jour statut: ${updateError.message}`);
+      return;
+    }
+    setRemoteOrders(prev => prev.map(o => o.id === id ? { ...o, status } : o));
+    void refreshOrders();
+    setMsg("Statut de la commande mis à jour.");
   };
 
   return (
@@ -343,21 +379,42 @@ export default function AdminPage() {
 
       {tab === "Commandes" && (
         <div className="card-surface p-6">
-          <h2 className="font-semibold text-xl mb-4">Commandes ({displayOrders.length})</h2>
+          <div className="flex flex-wrap justify-between gap-3 mb-4">
+            <h2 className="font-semibold text-xl">Commandes ({displayOrders.length})</h2>
+            <button className="btn-secondary !py-2 !px-4 text-sm" onClick={() => void loadOrders()}>Actualiser</button>
+          </div>
           {displayOrders.length === 0 ? (
             <p className="text-[var(--muted)]">Aucune commande enregistrée. Passez une commande depuis la boutique pour la voir ici.</p>
           ) : (
             <div className="space-y-3">
               {displayOrders.map(o => (
-                <div key={o.id} className="border border-[var(--line)] rounded-xl p-4 flex flex-wrap justify-between gap-4">
-                  <div>
-                    <div className="font-medium">{o.id} • {o.customer}</div>
-                    <div className="text-sm text-[var(--muted)]">{new Date(o.date).toLocaleString("fr-FR")} • {o.payment} • {o.commune}</div>
-                    <div className="text-xs text-[var(--muted)] mt-1">Avance {formatPrice(o.advance)} • Reste {formatPrice(o.remaining)}</div>
-                  </div>
-                  <div className="text-right">
-                    <div className="font-bold">{formatPrice(o.total)}</div>
-                    <div className="text-sm text-green-700">{o.status}</div>
+                <div key={o.id} className="border border-[var(--line)] rounded-xl p-4">
+                  <div className="flex flex-wrap justify-between gap-4">
+                    <div>
+                      <div className="font-medium">{o.id} • {o.customer}</div>
+                      <div className="text-sm text-[var(--muted)]">{new Date(o.date).toLocaleString("fr-FR")} • {o.payment} • {o.commune}</div>
+                      <div className="text-xs text-[var(--muted)] mt-1">
+                        {[o.phone && `Tél: ${o.phone}`, o.email && `Email: ${o.email}`, `${o.itemsCount} article(s)`].filter(Boolean).join(" • ")}
+                      </div>
+                      {o.itemsSummary && <div className="text-xs text-[var(--muted)] mt-1">{o.itemsSummary}</div>}
+                      <div className="text-xs text-[var(--muted)] mt-1">Avance {formatPrice(o.advance)} • Reste {formatPrice(o.remaining)}</div>
+                    </div>
+                    <div className="text-right">
+                      <div className="font-bold">{formatPrice(o.total)}</div>
+                      {canEdit ? (
+                        <select
+                          className="input mt-2 !py-1 text-xs"
+                          value={o.status}
+                          onChange={e => void handleOrderStatus(o.id, e.target.value)}
+                          disabled={busy}
+                        >
+                          {!(orderStatuses as readonly string[]).includes(o.status) && <option value={o.status}>{o.status}</option>}
+                          {orderStatuses.map(s => <option key={s} value={s}>{s}</option>)}
+                        </select>
+                      ) : (
+                        <div className="text-sm text-green-700">{o.status}</div>
+                      )}
+                    </div>
                   </div>
                 </div>
               ))}

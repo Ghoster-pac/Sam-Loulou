@@ -1,13 +1,22 @@
 "use client";
-import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Product } from "@/data/catalog";
 import { supabase } from "@/lib/supabase";
 
 export type CartItem = { product: Product; quantity: number; size: string; color: string };
+export type OrderItem = {
+  id?: string;
+  name: string;
+  price: number;
+  qty: number;
+  size?: string;
+  color?: string;
+  image?: string;
+};
 type User = { id: string; name: string; email: string; phone?: string } | null;
 export type Order = {
   id: string; date: string; subtotal: number; shipping: number; discount: number; total: number;
-  advance: number; remaining: number; status: string; items: CartItem[]; payment: string;
+  advance: number; remaining: number; status: string; items: OrderItem[]; payment: string;
   customer?: { name: string; phone: string; city: string; commune: string; address: string; email?: string };
   promoCode?: string;
 };
@@ -17,6 +26,7 @@ type StoreCtx = {
   wishlist: string[];
   user: User;
   orders: Order[];
+  refreshOrders: () => Promise<void>;
   addToCart: (product: Product, size: string, color: string, qty?: number) => void;
   removeFromCart: (id: string, size: string, color: string) => void;
   updateQty: (id: string, size: string, color: string, qty: number) => void;
@@ -32,6 +42,31 @@ type StoreCtx = {
 
 const Ctx = createContext<StoreCtx | null>(null);
 const key = (i: { product: Product; size: string; color: string }) => `${i.product.id}|${i.size}|${i.color}`;
+
+function rowToOrder(r: Record<string, unknown>): Order {
+  return {
+    id: String(r.id ?? ""),
+    date: String(r.created_at ?? ""),
+    subtotal: Number(r.subtotal) || 0,
+    shipping: Number(r.shipping) || 0,
+    discount: Number(r.discount) || 0,
+    total: Number(r.total) || 0,
+    advance: Number(r.advance) || 0,
+    remaining: Number(r.remaining) || 0,
+    status: String(r.status ?? ""),
+    items: Array.isArray(r.items) ? r.items as OrderItem[] : [],
+    payment: String(r.payment_method ?? ""),
+    customer: {
+      name: String(r.customer_name ?? ""),
+      phone: String(r.customer_phone ?? ""),
+      email: r.customer_email ? String(r.customer_email) : undefined,
+      city: String(r.city ?? ""),
+      commune: String(r.commune ?? ""),
+      address: String(r.address ?? ""),
+    },
+    promoCode: r.promo_code ? String(r.promo_code) : undefined,
+  };
+}
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -65,6 +100,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (!hydrated) return;
     localStorage.setItem("chezloulou-store", JSON.stringify({ cart, wishlist, user, orders }));
   }, [cart, wishlist, user, orders, hydrated]);
+
+  const refreshOrders = useCallback(async () => {
+    if (!supabase || !user) return;
+    const { data, error } = await supabase
+      .from("orders")
+      .select("*")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false });
+    if (error || !Array.isArray(data)) return;
+    const remote = data.map(r => rowToOrder(r as Record<string, unknown>));
+    setOrders(prev => {
+      const merged = new Map(prev.map(o => [o.id, o]));
+      remote.forEach(o => merged.set(o.id, o));
+      return Array.from(merged.values()).sort((a, b) => b.date.localeCompare(a.date));
+    });
+  }, [user]);
+
+  useEffect(() => { void refreshOrders(); }, [refreshOrders]);
 
   const addToCart: StoreCtx["addToCart"] = (product, size, color, qty = 1) => {
     setCart(prev => {
@@ -110,7 +163,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const order: Order = {
       id, date: new Date().toISOString(),
       subtotal, shipping: data.shipping, discount, total, advance, remaining: total - advance,
-      status: "En attente d'avance", items: cart, payment: data.payment,
+      status: "En attente d'avance",
+      items: cart.map(i => ({ id: i.product.id, name: i.product.name, price: i.product.price, qty: i.quantity, size: i.size, color: i.color, image: i.product.images?.[0] })),
+      payment: data.payment,
       customer: data.customer, promoCode: data.promoCode,
     };
     if (supabase) {
@@ -160,7 +215,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return order;
   };
 
-  const value = useMemo(() => ({ cart, wishlist, user, orders, addToCart, removeFromCart, updateQty, clearCart, toggleWishlist, cartCount, cartTotal, login, signup, logout, placeOrder }), [cart, wishlist, user, orders, cartCount, cartTotal]);
+  const value = useMemo(() => ({ cart, wishlist, user, orders, refreshOrders, addToCart, removeFromCart, updateQty, clearCart, toggleWishlist, cartCount, cartTotal, login, signup, logout, placeOrder }), [cart, wishlist, user, orders, refreshOrders, cartCount, cartTotal]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

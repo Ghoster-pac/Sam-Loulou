@@ -1,12 +1,12 @@
 "use client";
-import { useState, Suspense } from "react";
+import { useEffect, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useStore } from "@/context/StoreContext";
 import { formatPrice } from "@/data/catalog";
 import Link from "next/link";
 
 function CompteInner() {
-  const { user, login, signup, logout, orders } = useStore();
+  const { user, login, signup, logout, orders, refreshOrders } = useStore();
   const sp = useSearchParams();
   const newOrder = sp.get("order");
   const [email, setEmail] = useState("");
@@ -16,6 +16,8 @@ function CompteInner() {
   const [err, setErr] = useState("");
   const [signedUp, setSignedUp] = useState(false);
   const confirmed = sp.get("confirmed") === "1";
+
+  useEffect(() => { void refreshOrders(); }, [refreshOrders]);
 
   if (!user) {
     return (
@@ -61,12 +63,27 @@ function CompteInner() {
         <div className="card-surface p-6">
           <h2 className="font-semibold text-xl mb-4">Historique des commandes</h2>
           {orders.length===0 ? <p className="text-[var(--muted)]">Aucune commande pour le moment.</p> : (
-            <div className="space-y-3">{orders.map(o => (
-              <div key={o.id} className="border border-[var(--line)] rounded-xl p-4">
-                <div className="flex justify-between font-medium"><span>{o.id}</span><span>{formatPrice(o.total)}</span></div>
-                <div className="text-sm text-[var(--muted)]">{new Date(o.date).toLocaleDateString('fr-FR')} • {o.status} • {o.payment}</div>
-              </div>
-            ))}</div>
+            <div className="space-y-3">{orders.map(o => {
+              const tone = /Livrée|Avance reçue|Expédiée/.test(o.status)
+                ? "bg-green-50 text-green-700"
+                : /Annulée|Remboursée|Retour/.test(o.status)
+                  ? "bg-red-50 text-red-700"
+                  : "bg-[#fff8e8] text-[#6a5618]";
+              return (
+                <div key={o.id} className="border border-[var(--line)] rounded-xl p-4">
+                  <div className="flex justify-between font-medium"><span>{o.id}</span><span>{formatPrice(o.total)}</span></div>
+                  <div className="text-sm text-[var(--muted)]">{new Date(o.date).toLocaleDateString('fr-FR')} • {o.payment}</div>
+                  <div className="flex flex-wrap items-center gap-2 mt-2">
+                    <span className={`px-3 py-1 rounded-full text-xs ${tone}`}>{o.status}</span>
+                    <span className="text-xs text-[var(--muted)]">{o.items?.length || 0} article(s)</span>
+                  </div>
+                  {o.items?.length > 0 && (
+                    <div className="text-xs text-[var(--muted)] mt-2">{o.items.slice(0, 3).map(i => `${i.name} ×${i.qty}`).join(", ")}</div>
+                  )}
+                  <div className="text-xs text-[var(--muted)] mt-2">Avance {formatPrice(o.advance)} • Reste {formatPrice(o.remaining)}</div>
+                </div>
+              );
+            })}</div>
           )}
         </div>
         <div className="card-surface p-6">
