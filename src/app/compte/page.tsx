@@ -6,22 +6,30 @@ import { formatPrice } from "@/data/catalog";
 import Link from "next/link";
 
 function CompteInner() {
-  const { user, login, logout, orders } = useStore();
+  const { user, login, signup, logout, orders } = useStore();
   const sp = useSearchParams();
   const newOrder = sp.get("order");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [name, setName] = useState("");
+  const [mode, setMode] = useState<"login"|"signup">("login");
+  const [err, setErr] = useState("");
 
   if (!user) {
     return (
       <div className="container-shell section-pad max-w-2xl">
         <div className="eyebrow">Espace cliente</div>
         <h1 className="title-display text-5xl mt-2 mb-8">Connexion / Inscription</h1>
-        <form className="card-surface p-6 space-y-4" onSubmit={e=>{e.preventDefault(); login(email, name);}}>
-          <input className="input" placeholder="Nom" value={name} onChange={e=>setName(e.target.value)} />
+        <form className="card-surface p-6 space-y-4" onSubmit={async e=>{e.preventDefault(); setErr(""); const r = mode === "login" ? await login(email, password) : await signup(email, password, name); if (r.error) setErr(r.error);}}>
+          <div className="flex gap-2">
+            <button type="button" className={`px-4 py-2 rounded-full border ${mode==="login"?"bg-[var(--bordeaux)] text-white":""}`} onClick={()=>setMode("login")}>Connexion</button>
+            <button type="button" className={`px-4 py-2 rounded-full border ${mode==="signup"?"bg-[var(--bordeaux)] text-white":""}`} onClick={()=>setMode("signup")}>Inscription</button>
+          </div>
+          {mode === "signup" && <input className="input" placeholder="Nom complet" value={name} onChange={e=>setName(e.target.value)} required />}
           <input className="input" placeholder="Email" type="email" value={email} onChange={e=>setEmail(e.target.value)} required />
-          <button className="btn-primary w-full">Accéder à mon compte</button>
-          <p className="text-xs text-[var(--muted)]">Démo: authentification simplifiée. En production: email/mot de passe, OTP, ou social login.</p>
+          <input className="input" placeholder="Mot de passe" type="password" value={password} onChange={e=>setPassword(e.target.value)} required minLength={6} />
+          {err && <div className="text-sm text-red-600">{err}</div>}
+          <button className="btn-primary w-full">{mode==="login"?"Se connecter":"Créer mon compte"}</button>
         </form>
       </div>
     );
@@ -31,7 +39,7 @@ function CompteInner() {
     <div className="container-shell section-pad">
       <div className="flex flex-wrap justify-between gap-4 items-end mb-8">
         <div><div className="eyebrow">Mon compte</div><h1 className="title-display text-5xl mt-2">Bonjour, {user.name}</h1><p className="text-[var(--muted)]">{user.email}</p></div>
-        <button onClick={logout} className="btn-secondary">Se déconnecter</button>
+        <button onClick={async()=>{await logout();}} className="btn-secondary">Se déconnecter</button>
       </div>
       {newOrder && <div className="mb-6 p-4 rounded-xl bg-green-50 border border-green-200 text-green-800">Commande {newOrder} confirmée ! Vous recevrez une notification de suivi.</div>}
       <div className="grid md:grid-cols-3 gap-4 mb-8">

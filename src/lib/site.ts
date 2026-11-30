@@ -14,6 +14,8 @@ export const site = {
   currency: "XOF",
   freeShippingFrom: 30000,
   advancePaymentPercent: 30,
+  mobileMoneyNumber1: process.env.MOBILE_MONEY_NUMBER_1 || "014097723",
+  mobileMoneyNumber2: process.env.MOBILE_MONEY_NUMBER_2 || "0501089777",
   returnWindowHours: 7, // tel qu'indiqué; à confirmer si "7 jours"
   promoLaunch: { code: "B1NV3NU3", percent: 10 },
 };

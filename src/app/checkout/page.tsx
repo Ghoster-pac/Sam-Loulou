@@ -27,9 +27,9 @@ export default function CheckoutPage() {
   const advance = Math.round(total * site.advancePaymentPercent / 100);
   const remaining = total - advance;
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const order = placeOrder({
+    const order = await placeOrder({
       payment, shipping, discount, promoCode: discount ? promo.trim().toUpperCase() : undefined,
       customer: { name, phone, city, commune, address },
       advancePercent: site.advancePaymentPercent,
@@ -75,7 +75,7 @@ export default function CheckoutPage() {
           ))}
           <div className="bg-[#fff8e8] border border-[#ecdca8] rounded-xl p-4 text-sm text-[#6a5618] space-y-1">
             <div><strong>Condition de paiement :</strong> payer d&apos;abord <strong>{site.advancePaymentPercent}% d&apos;avance</strong> ({formatPrice(advance)}) pour confirmer la commande. Le reste ({formatPrice(remaining)}) est payable à la livraison/réception.</div>
-            <div>Après confirmation, vous serez redirigé vers WhatsApp pour finaliser le paiement Mobile Money avec Chez Loulou.</div>
+            <div>Numéros Mobile Money: {site.mobileMoneyNumber1} / {site.mobileMoneyNumber2}. Après confirmation, vous serez redirigé vers WhatsApp pour finaliser le paiement.</div>
           </div>
           <button className="btn-primary w-full !py-4">Confirmer la commande - Avance {formatPrice(advance)}</button>
         </form>

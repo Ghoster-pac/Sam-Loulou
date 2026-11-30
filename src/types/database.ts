@@ -1,0 +1,46 @@
+export type ProductRow = {
+  id: string;
+  slug: string;
+  name: string;
+  category: string;
+  subcategory: string;
+  price: number;
+  old_price: number | null;
+  currency: string;
+  rating: number;
+  reviews: number;
+  stock: number;
+  colors: string[];
+  sizes: string[];
+  occasion: string[];
+  material: string;
+  description: string;
+  images: string[];
+  is_new: boolean;
+  is_trending: boolean;
+  is_featured: boolean;
+  active: boolean;
+  created_at: string;
+};
+
+export type OrderRow = {
+  id: string;
+  user_id: string | null;
+  customer_name: string;
+  customer_phone: string;
+  customer_email: string | null;
+  city: string;
+  commune: string;
+  address: string;
+  subtotal: number;
+  shipping: number;
+  discount: number;
+  total: number;
+  advance: number;
+  remaining: number;
+  payment_method: string;
+  promo_code: string | null;
+  status: string;
+  items: unknown;
+  created_at: string;
+};
