@@ -15,6 +15,9 @@ const storefrontUrl =
 module.exports = defineConfig({
   projectConfig: {
     databaseUrl: process.env.MEDUSA_DATABASE_URL || process.env.DATABASE_URL,
+    ...(process.env.MEDUSA_DATABASE_SCHEMA
+      ? { databaseSchema: process.env.MEDUSA_DATABASE_SCHEMA }
+      : {}),
     ...(process.env.REDIS_URL ? { redisUrl: process.env.REDIS_URL } : {}),
     http: {
       storeCors: storefrontUrl,

@@ -24,6 +24,19 @@ npm install
 > `MEDUSA_STOREFRONT_URL` doit pointer vers l'URL publique du storefront AVANT
 > le seed : les images produits sont enregistrées avec cette base d'URL.
 
+### Réutiliser le Postgres Supabase
+
+Pour éviter une base supplémentaire, utilisez la **connexion directe** Supabase
+(port `5432`, pas le pooler) et isolez Medusa dans un schéma dédié :
+
+```bash
+MEDUSA_DATABASE_URL=postgresql://...:5432/postgres
+MEDUSA_DATABASE_SCHEMA=medusa
+```
+
+Ainsi les tables Medusa vont dans le schéma `medusa` et les tables de la
+boutique (`products`, `orders`, `reviews`…) restent intactes dans `public`.
+
 ## Migrations
 
 ```bash
