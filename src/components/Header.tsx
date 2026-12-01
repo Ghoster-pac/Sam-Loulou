@@ -3,10 +3,12 @@ import Link from "next/link";
 import { useState } from "react";
 import { useStore } from "@/context/StoreContext";
 import { useRouter } from "next/navigation";
+import { useAdmin } from "@/lib/admin";
 import { site } from "@/lib/site";
 
 export function Header() {
   const { cartCount, wishlist, user } = useStore();
+  const { isAdmin } = useAdmin();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const router = useRouter();
@@ -28,7 +30,7 @@ export function Header() {
           <Link href="/catalogue?cat=Chaussures" className="hover:text-[var(--rose-deep)]">Chaussures</Link>
           <Link href="/catalogue?cat=Sacs+%26+Accessoires" className="hover:text-[var(--rose-deep)]">Sacs & Accessoires</Link>
           <Link href="/catalogue?promo=1" className="hover:text-[var(--rose-deep)]">Promotions</Link>
-          <Link href="/admin" className="hover:text-[var(--rose-deep)]">Admin</Link>
+          {isAdmin && <Link href="/admin" className="hover:text-[var(--rose-deep)]">Administration</Link>}
         </nav>
         <div className="flex items-center gap-3 sm:gap-4">
           <form onSubmit={submit} className="hidden lg:block">
@@ -44,7 +46,8 @@ export function Header() {
           <form onSubmit={submit}><input value={q} onChange={e=>setQ(e.target.value)} className="input" placeholder="Rechercher un article..." /></form>
           {[
             ["/catalogue","Catalogue"],["/catalogue?cat=Chaussures","Chaussures"],["/catalogue?cat=Sacs+%26+Accessoires","Sacs & Accessoires"],
-            ["/catalogue?promo=1","Promotions"],["/favoris","Favoris"],["/compte","Mon compte"],["/admin","Administration"]
+            ["/catalogue?promo=1","Promotions"],["/favoris","Favoris"],["/compte","Mon compte"],
+            ...(isAdmin ? [["/admin","Administration"]] : [])
           ].map(([href,label]) => <Link key={href} href={href} onClick={()=>setOpen(false)} className="block py-2 border-b border-[var(--line)]">{label}</Link>)}
         </div>
       )}

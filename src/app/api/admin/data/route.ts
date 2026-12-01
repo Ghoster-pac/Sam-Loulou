@@ -1,0 +1,216 @@
+import { randomUUID } from "crypto";
+import { requireAdmin } from "@/lib/admin-server";
+
+
+const ORDER_STATUSES = new Set([
+  "En attente d'avance",
+  "Avance reçue",
+  "En préparation",
+  "Expédiée",
+  "Livrée",
+  "Annulée",
+  "Retour demandé",
+  "Remboursée",
+]);
+
+const PAYMENT_STATUSES = new Set([
+  "En attente d'avance",
+  "Avance reçue",
+  "Payée",
+  "Remboursée",
+]);
+
+const REVIEW_STATUSES = new Set(["En attente", "Approuvé", "Rejeté"]);
+
+type ProfileRow = {
+  id: string;
+  email: string | null;
+  full_name: string | null;
+  phone: string | null;
+  role: string;
+};
+
+export async function GET(request: Request) {
+  const guard = await requireAdmin(request);
+  if (!guard.ok) {
+    return Response.json({ error: guard.error }, { status: guard.status });
+  }
+
+  const admin = guard.admin;
+
+  const [ordersResult, reviewsResult, profilesResult, loyaltyResult, productsResult] =
+    await Promise.all([
+      admin.from("orders").select("*").order("created_at", { ascending: false }).limit(300),
+      admin.from("reviews").select("*").order("created_at", { ascending: false }).limit(200),
+      admin.from("profiles").select("id,email,full_name,phone,role").order("created_at", { ascending: false }),
+      admin.from("loyalty_accounts").select("user_id,points,lifetime_points,updated_at"),
+      admin.from("products").select("id,name").limit(500),
+    ]);
+
+  if (ordersResult.error) {
+    return Response.json({ error: "Impossible de charger les commandes." }, { status: 500 });
+  }
+
+  const profiles = (profilesResult.data || []) as ProfileRow[];
+  const profileById = new Map(profiles.map((profile) => [profile.id, profile]));
+  const productNames = new Map(
+    (productsResult.data || []).map((product) => [String(product.id), String(product.name)])
+  );
+
+  const orders = (ordersResult.data || []).map((order) => ({
+    id: String(order.id),
+    customerName: String(order.customer_name || ""),
+    customerPhone: String(order.customer_phone || ""),
+    customerEmail: order.customer_email ? String(order.customer_email) : null,
+    city: String(order.city || ""),
+    commune: String(order.commune || ""),
+    address: String(order.address || ""),
+    subtotal: Number(order.subtotal) || 0,
+    shipping: Number(order.shipping) || 0,
+    discount: Number(order.discount) || 0,
+    total: Number(order.total) || 0,
+    advance: Number(order.advance) || 0,
+    remaining: Number(order.remaining) || 0,
+    paymentMethod: String(order.payment_method || ""),
+    promoCode: order.promo_code ? String(order.promo_code) : null,
+    status: String(order.status || ""),
+    paymentStatus: String(order.payment_status || "En attente d'avance"),
+    items: Array.isArray(order.items) ? order.items : [],
+    createdAt: String(order.created_at || ""),
+  }));
+
+  const reviews = (reviewsResult.data || []).map((review) => ({
+    id: String(review.id),
+    productId: String(review.product_id),
+    productName: productNames.get(String(review.product_id)) || String(review.product_id),
+    customerName: String(review.customer_name || ""),
+    rating: Number(review.rating) || 0,
+    comment: String(review.comment || ""),
+    photoUrl: review.photo_url ? String(review.photo_url) : null,
+    status: String(review.status || "En attente"),
+    createdAt: String(review.created_at || ""),
+  }));
+
+  const loyalty = (loyaltyResult.data || []).map((account) => {
+    const profile = profileById.get(String(account.user_id));
+    return {
+      userId: String(account.user_id),
+      name: profile?.full_name || profile?.email?.split("@")[0] || "Cliente",
+      email: profile?.email || null,
+      points: Number(account.points) || 0,
+      lifetimePoints: Number(account.lifetime_points) || 0,
+      updatedAt: String(account.updated_at || ""),
+    };
+  });
+
+  const totalRevenue = orders.reduce((sum, order) => sum + order.total, 0);
+  const pendingAdvance = orders
+    .filter((order) => !["Payée", "Remboursée"].includes(order.paymentStatus))
+    .reduce((sum, order) => sum + order.remaining, 0);
+
+  return Response.json({
+    orders,
+    reviews,
+    profiles: profiles.map((profile) => ({
+      id: profile.id,
+      email: profile.email,
+      name: profile.full_name || profile.email?.split("@")[0] || "Cliente",
+      phone: profile.phone,
+      role: profile.role,
+    })),
+    loyalty,
+    stats: {
+      ordersCount: orders.length,
+      revenue: totalRevenue,
+      pendingAdvance,
+      pendingReviews: reviews.filter((review) => review.status === "En attente").length,
+      approvedReviews: reviews.filter((review) => review.status === "Approuvé").length,
+      customers: profiles.filter((profile) => profile.role !== "admin").length,
+      loyaltyPoints: loyalty.reduce((sum, account) => sum + account.points, 0),
+    },
+  });
+}
+
+export async function PATCH(request: Request) {
+  const guard = await requireAdmin(request);
+  if (!guard.ok) {
+    return Response.json({ error: guard.error }, { status: guard.status });
+  }
+
+  const body = await request.json().catch(() => ({})) as Record<string, unknown>;
+  const kind = typeof body.kind === "string" ? body.kind : "";
+  const id = typeof body.id === "string" ? body.id : "";
+  const value = typeof body.value === "string" ? body.value : "";
+
+  if (!id) return Response.json({ error: "Identifiant manquant." }, { status: 400 });
+
+  if (kind === "order") {
+    const field = typeof body.field === "string" ? body.field : "";
+    if (field === "status") {
+      if (!ORDER_STATUSES.has(value)) {
+        return Response.json({ error: "Statut de commande invalide." }, { status: 400 });
+      }
+      const { error } = await guard.admin.from("orders").update({ status: value }).eq("id", id);
+      if (error) return Response.json({ error: "Mise à jour impossible." }, { status: 500 });
+      return Response.json({ ok: true, id, field, value });
+    }
+    if (field === "payment_status") {
+      if (!PAYMENT_STATUSES.has(value)) {
+        return Response.json({ error: "Statut de paiement invalide." }, { status: 400 });
+      }
+      const { error } = await guard.admin.from("orders").update({ payment_status: value }).eq("id", id);
+      if (error) return Response.json({ error: "Mise à jour impossible." }, { status: 500 });
+      return Response.json({ ok: true, id, field, value });
+    }
+    return Response.json({ error: "Champ de commande invalide." }, { status: 400 });
+  }
+
+  if (kind === "review") {
+    if (!REVIEW_STATUSES.has(value)) {
+      return Response.json({ error: "Statut d'avis invalide." }, { status: 400 });
+    }
+    const { error } = await guard.admin.from("reviews").update({ status: value }).eq("id", id);
+    if (error) return Response.json({ error: "Mise à jour impossible." }, { status: 500 });
+    return Response.json({ ok: true, id, status: value });
+  }
+
+  if (kind === "loyalty") {
+    const delta = Math.trunc(Number(body.points));
+    if (!Number.isFinite(delta) || delta === 0 || Math.abs(delta) > 10000) {
+      return Response.json({ error: "Ajustement de points invalide." }, { status: 400 });
+    }
+
+    const { data: account } = await guard.admin
+      .from("loyalty_accounts")
+      .select("points,lifetime_points")
+      .eq("user_id", id)
+      .maybeSingle();
+
+    const currentPoints = Number(account?.points) || 0;
+    const currentLifetime = Number(account?.lifetime_points) || 0;
+    const nextPoints = Math.max(0, currentPoints + delta);
+    const nextLifetime = Math.max(0, currentLifetime + Math.max(0, delta));
+
+    const { error } = await guard.admin.from("loyalty_accounts").upsert(
+      {
+        user_id: id,
+        points: nextPoints,
+        lifetime_points: nextLifetime,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id" }
+    );
+    if (error) return Response.json({ error: "Ajustement impossible." }, { status: 500 });
+
+    await guard.admin.from("loyalty_transactions").insert({
+      id: `ltx-${randomUUID()}`,
+      user_id: id,
+      points: delta,
+      reason: typeof body.reason === "string" ? body.reason.slice(0, 120) : "Ajustement admin",
+    });
+
+    return Response.json({ ok: true, id, points: nextPoints });
+  }
+
+  return Response.json({ error: "Action inconnue." }, { status: 400 });
+}

@@ -42,21 +42,27 @@ export function medusaProductToProduct(product: HttpTypes.StoreProduct): Product
   const metadata = (product.metadata || {}) as Record<string, unknown>;
   const variants = product.variants || [];
 
-  const colors: string[] = [];
-  const sizes: string[] = [];
-  for (const option of product.options || []) {
-    const title = text(option.title).toLowerCase();
-    const values = (option.values || [])
-      .map((value) => text(value.value))
-      .filter(Boolean);
-    if (title.includes("couleur") || title.includes("color")) {
-      colors.push(...values);
-    } else if (
-      title.includes("taille") ||
-      title.includes("pointure") ||
-      title.includes("size")
-    ) {
-      sizes.push(...values);
+  // Les métadonnées écrites par le back-office sont la source prioritaire :
+  // elles évitent de dépendre de la structure des options/variantes Medusa.
+  const colors = textArray(metadata.colors);
+  const sizes = textArray(metadata.sizes);
+
+  if (!colors.length || !sizes.length) {
+    for (const option of product.options || []) {
+      const title = text(option.title).toLowerCase();
+      const values = (option.values || [])
+        .map((value) => text(value.value))
+        .filter(Boolean);
+      if (!colors.length && (title.includes("couleur") || title.includes("color"))) {
+        colors.push(...values);
+      } else if (
+        !sizes.length &&
+        (title.includes("taille") ||
+          title.includes("pointure") ||
+          title.includes("size"))
+      ) {
+        sizes.push(...values);
+      }
     }
   }
 

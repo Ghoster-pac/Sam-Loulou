@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { products, formatPrice } from "@/data/catalog";
 import { supabase } from "@/lib/supabase";
 import { site } from "@/lib/site";
+import { fetchMedusaCatalog } from "@/lib/medusa-catalog";
+import { callAi, getAiConfig } from "@/lib/ai";
 
 type ChatMsg = { role: "user" | "assistant"; content: string };
 type CatalogItem = {
@@ -55,6 +57,24 @@ async function catalogLines(): Promise<string[]> {
     }
   }
 
+  // Medusa est la source prioritaire du catalogue en production.
+  try {
+    const medusaProducts = await fetchMedusaCatalog(40);
+    if (medusaProducts.length) {
+      list = medusaProducts.slice(0, 40).map(p => ({
+        name: p.name,
+        category: p.category,
+        subcategory: p.subcategory,
+        price: p.price,
+        oldPrice: p.oldPrice,
+        colors: p.colors,
+        sizes: p.sizes,
+      }));
+    }
+  } catch {
+    // On garde le catalogue local/Supabase si Medusa est momentanément indisponible.
+  }
+
   return list.map(p =>
     `- ${p.name} | ${p.category} / ${p.subcategory} | ${formatPrice(p.price)}` +
     `${p.oldPrice ? ` (au lieu de ${formatPrice(p.oldPrice)})` : ""}` +
@@ -68,12 +88,12 @@ export async function POST(request: Request) {
 
   if (!message) return NextResponse.json({ reply: null, source: "fallback" });
 
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return NextResponse.json({ reply: null, source: "fallback" });
+  if (!getAiConfig().configured) {
+    return NextResponse.json({ reply: null, source: "fallback" });
+  }
 
   try {
     const catalog = await catalogLines();
-    const model = process.env.OPENAI_MODEL || "gpt-4.1-mini";
 
     const system = [
       `Vous êtes LouLou, conseillère mode de ${site.name}, à ${site.address}, ${site.city}, ${site.country}.`,
@@ -90,37 +110,20 @@ export async function POST(request: Request) {
       ...catalog,
     ].join("\n");
 
-    const response = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: "system", content: system },
-          ...cleanHistory(body.history),
-          { role: "user", content: message },
-        ],
-        temperature: 0.7,
-        max_tokens: 260,
-      }),
-      signal: AbortSignal.timeout(20000),
-    });
+    const result = await callAi(
+      [
+        { role: "system", content: system },
+        ...cleanHistory(body.history),
+        { role: "user", content: message },
+      ],
+      { maxTokens: 260, temperature: 0.7, timeoutMs: 20000 }
+    );
 
-    if (!response.ok) {
-      return NextResponse.json({ reply: null, source: "fallback", error: "OpenAI indisponible" });
+    if (!result.ok) {
+      return NextResponse.json({ reply: null, source: "fallback", error: result.error });
     }
-
-    const json = await response.json() as {
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-    const answer = json.choices?.[0]?.message?.content?.trim();
-
-    if (!answer) return NextResponse.json({ reply: null, source: "fallback" });
-    return NextResponse.json({ reply: answer, source: "openai" });
+    return NextResponse.json({ reply: result.text, source: result.provider });
   } catch {
-    return NextResponse.json({ reply: null, source: "fallback", error: "OpenAI indisponible" });
+    return NextResponse.json({ reply: null, source: "fallback", error: "IA indisponible" });
   }
 }

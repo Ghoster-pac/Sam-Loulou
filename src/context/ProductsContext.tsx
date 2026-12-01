@@ -26,7 +26,7 @@ type ProductsCtx = {
 const Ctx = createContext<ProductsCtx | null>(null);
 
 const MEDUSA_EDIT_ERROR =
-  "Catalogue géré par Medusa. Modifiez les produits depuis Medusa Admin.";
+  "Catalogue géré par Medusa. Utilisez l'éditeur du tableau de bord.";
 
 function str(v: unknown, fallback = ""): string {
   return v === null || v === undefined ? fallback : String(v);

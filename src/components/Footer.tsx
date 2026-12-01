@@ -44,6 +44,8 @@ export function Footer() {
       </div>
       <div className="border-t border-[#4a3d38] py-5 text-center text-xs text-[#c9bbb4] px-4">
         © 2026 {site.legalName}. Tous droits réservés. • <Link href="/politiques/cgv" className="hover:text-white">CGV</Link> • <Link href="/politiques/confidentialite" className="hover:text-white">Confidentialité</Link> • <Link href="/politiques/retours" className="hover:text-white">Retours</Link>
+        <span className="mx-2 text-[#6b5b53]">•</span>
+        <Link href="/admin" className="text-[#a8978f] hover:text-white">Espace administration</Link>
       </div>
     </footer>
   );
