@@ -101,6 +101,33 @@ Le backend Medusa doit être déployé **séparément** du storefront Vercel
 (Railway, Render, Fly.io, VPS, Medusa Cloud…). Vercel ne convient pas au serveur
 Medusa long-running.
 
+Un `Dockerfile` prêt à l'emploi est fourni dans ce dossier. Sur Railway/Render,
+créez un service depuis le dépôt GitHub avec :
+
+- **Root Directory** : `medusa`
+- **Build** : Dockerfile (`medusa/Dockerfile`)
+- **Port** : `9000` (ou `$PORT` fourni par la plateforme)
+
+Variables d'environnement à renseigner dans la plateforme :
+
+```bash
+NODE_ENV=production
+MEDUSA_DATABASE_URL=postgresql://...:5432/postgres   # session pooler Supabase
+MEDUSA_DATABASE_SCHEMA=medusa
+JWT_SECRET=...
+COOKIE_SECRET=...
+MEDUSA_BACKEND_URL=https://api.chez-loulou.com        # URL publique du backend
+MEDUSA_STOREFRONT_URL=https://cheloulou2.vercel.app   # URL publique du storefront
+```
+
+Puis, une seule fois depuis un environnement connecté à la base :
+
+```bash
+npm run migrate
+npm run seed
+npx medusa user -e roxanneloulou37@gmail.com -p 'MotDePasseFort'
+```
+
 Après déploiement :
 
 - `MEDUSA_BACKEND_URL` / `MEDUSA_STOREFRONT_URL` = URLs publiques ;
@@ -108,7 +135,7 @@ Après déploiement :
   (`https://cheloulou2.vercel.app`) ;
 - côté Vercel, renseigner `NEXT_PUBLIC_MEDUSA_BACKEND_URL`,
   `NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY` et éventuellement
-  `NEXT_PUBLIC_MEDUSA_ADMIN_URL`.
+  `NEXT_PUBLIC_MEDUSA_ADMIN_URL`, puis redéployer.
 
 Tant que ces variables ne sont pas renseignées, la boutique continue de
 fonctionner avec Supabase et le catalogue local.

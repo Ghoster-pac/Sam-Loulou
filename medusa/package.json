@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "medusa develop",
     "build": "medusa build",
-    "start": "medusa start",
+    "start": "cd .medusa/server && medusa start",
     "migrate": "medusa db:migrate",
     "seed": "medusa exec ./src/scripts/seed-chezloulou.ts",
     "admin:user": "medusa user"
