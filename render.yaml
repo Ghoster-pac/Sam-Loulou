@@ -1,0 +1,39 @@
+# Déploiement Render du backend Medusa — Chez Loulou
+# 1. Render Dashboard > New > Blueprint > sélectionner ce dépôt.
+# 2. Renseigner MEDUSA_DATABASE_URL quand Render le demande (session pooler Supabase).
+# 3. Après le premier déploiement, copier l'URL du service dans Vercel :
+#    NEXT_PUBLIC_MEDUSA_BACKEND_URL + NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY.
+
+services:
+  - type: web
+    name: chez-loulou-medusa
+    runtime: docker
+    region: frankfurt
+    # 512 Mo suffisent (~290 Mo mesurés au démarrage). Passer à 1c-2g si OOM.
+    plan: 0.5c-512mb
+    rootDir: medusa
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    buildFilter:
+      paths:
+        - medusa/**
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Connexion Supabase — port 5432 (session pooler), jamais 6543.
+      - key: MEDUSA_DATABASE_URL
+        sync: false
+      - key: MEDUSA_DATABASE_SCHEMA
+        value: medusa
+      # Secrets générés par Render.
+      - key: JWT_SECRET
+        generateValue: true
+      - key: COOKIE_SECRET
+        generateValue: true
+      # URL publique du storefront (CORS + liens admin).
+      - key: MEDUSA_STOREFRONT_URL
+        value: https://cheloulou2.vercel.app
+      - key: MEDUSA_ADMIN_DISABLE
+        value: "false"

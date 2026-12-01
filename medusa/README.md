@@ -101,14 +101,32 @@ Le backend Medusa doit être déployé **séparément** du storefront Vercel
 (Railway, Render, Fly.io, VPS, Medusa Cloud…). Vercel ne convient pas au serveur
 Medusa long-running.
 
-Un `Dockerfile` prêt à l'emploi est fourni dans ce dossier. Sur Railway/Render,
-créez un service depuis le dépôt GitHub avec :
+Un `Dockerfile` prêt à l'emploi est fourni dans ce dossier.
+
+### Render (blueprint en un clic)
+
+Le fichier `render.yaml` (à la racine du dépôt) déclare le service. Dans le
+dashboard Render : **New → Blueprint → sélectionner le dépôt GitHub**. Render
+demande alors `MEDUSA_DATABASE_URL` (session pooler Supabase, port `5432`),
+génère `JWT_SECRET` et `COOKIE_SECRET`, et expose le service sur
+`https://chez-loulou-medusa.onrender.com`.
+
+La base étant déjà migrée et seedée, le premier déploiement n'a rien d'autre à
+exécuter. Pour une future base vierge, lancer les migrations depuis un poste
+connecté à la base (voir plus bas).
+
+### Railway
+
+Créer un service depuis le dépôt GitHub, puis :
 
 - **Root Directory** : `medusa`
 - **Build** : Dockerfile (`medusa/Dockerfile`)
-- **Port** : `9000` (ou `$PORT` fourni par la plateforme)
+- **Port** : `9000` (`$PORT` est pris en compte automatiquement)
 
-Variables d'environnement à renseigner dans la plateforme :
+Ajouter un volume n'est pas nécessaire (les images sont servies par le
+storefront, pas stockées localement).
+
+### Variables d'environnement à renseigner dans la plateforme
 
 ```bash
 NODE_ENV=production
