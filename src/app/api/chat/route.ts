@@ -3,7 +3,11 @@ import { products, formatPrice } from "@/data/catalog";
 import { supabase } from "@/lib/supabase";
 import { site } from "@/lib/site";
 import { fetchMedusaCatalog } from "@/lib/medusa-catalog";
-import { callAi, getAiConfig } from "@/lib/ai";
+import { callAi } from "@/lib/ai";
+import { checkRateLimit, clientIp } from "@/lib/rate-limit";
+
+const CHAT_WINDOW_MS = 10 * 60_000;
+const CHAT_LIMIT = Number(process.env.CHAT_RATE_LIMIT ?? 30) || 30;
 
 type ChatMsg = { role: "user" | "assistant"; content: string };
 type CatalogItem = {
@@ -88,8 +92,12 @@ export async function POST(request: Request) {
 
   if (!message) return NextResponse.json({ reply: null, source: "fallback" });
 
-  if (!getAiConfig().configured) {
-    return NextResponse.json({ reply: null, source: "fallback" });
+  const limit = checkRateLimit(`chat:${clientIp(request)}`, CHAT_LIMIT, CHAT_WINDOW_MS);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { reply: null, source: "rate-limit", error: "Trop de messages, merci de patienter quelques minutes." },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } }
+    );
   }
 
   try {

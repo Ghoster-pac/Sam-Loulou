@@ -115,13 +115,25 @@ type AdminData = {
   };
 };
 
+type AiProviderStatus = {
+  provider: string;
+  label: string;
+  model: string;
+  baseUrl: string;
+  configured: boolean;
+  keyHint: string;
+};
+
 type AiStatus = {
   configured: boolean;
   provider: string;
+  label: string;
   model: string;
   baseUrl: string;
   keyHint: string;
-  env: { baseUrl: string; apiKey: string; model: string };
+  providerCount: number;
+  providers: AiProviderStatus[];
+  env: { baseUrl: string; apiKey: string; model: string; order: string };
 };
 
 function formatDate(value: string): string {
@@ -488,7 +500,14 @@ function AdminDashboard({ user, signOut }: { user: AdminUser; signOut: () => Pro
   async function testAi() {
     setAiTesting(true);
     setAiTest("");
-    const result = await adminFetch<{ ok: boolean; model?: string; latencyMs?: number; error?: string }>(
+    const result = await adminFetch<{
+      ok: boolean;
+      provider?: string;
+      model?: string;
+      latencyMs?: number;
+      error?: string;
+      attempts?: Array<{ label: string; error: string }>;
+    }>(
       "/api/admin/ai",
       { method: "POST", body: JSON.stringify({}) }
     );
@@ -498,9 +517,15 @@ function AdminDashboard({ user, signOut }: { user: AdminUser; signOut: () => Pro
       return;
     }
     if (result.data?.ok) {
-      setAiTest(`Connexion réussie avec ${result.data.model || "le modèle"} en ${result.data.latencyMs || 0} ms.`);
+      const label = ai?.providers.find(p => p.provider === result.data?.provider)?.label;
+      const tried = result.data.attempts?.length ?? 0;
+      setAiTest(
+        `Connexion réussie avec ${label || result.data.model || "le modèle"} en ${result.data.latencyMs || 0} ms` +
+        (tried ? ` après ${tried} fournisseur(s) en échec.` : ".")
+      );
     } else {
-      setAiTest(result.data?.error || "Test IA impossible.");
+      const details = result.data?.attempts?.map(a => `${a.label} : ${a.error}`).join(" • ");
+      setAiTest(details || result.data?.error || "Test IA impossible.");
     }
   }
 
@@ -1438,70 +1463,117 @@ function AiPanel({
           <p className="mt-3 rounded-xl bg-[var(--bg-soft)] px-3 py-2 text-sm text-[var(--muted)]">{testMessage}</p>
         )}
         {status && (
-          <div className="mt-3 grid gap-2 text-xs sm:grid-cols-3">
-            <div className="rounded-xl border border-[var(--line)] p-2">
-              <p className="font-semibold">Base URL</p>
-              <p className="mt-1 break-all text-[var(--muted)]">{status.baseUrl}</p>
-            </div>
-            <div className="rounded-xl border border-[var(--line)] p-2">
-              <p className="font-semibold">Variables</p>
-              <p className="mt-1 text-[var(--muted)]">{status.env.baseUrl} • {status.env.apiKey} • {status.env.model}</p>
-            </div>
-            <div className="rounded-xl border border-[var(--line)] p-2">
-              <p className="font-semibold">Sécurité</p>
-              <p className="mt-1 text-[var(--muted)]">La clé reste côté serveur et n&apos;est jamais envoyée au navigateur.</p>
-            </div>
+          <div className="mt-4 space-y-2">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+              Ordre de secours — {status.providerCount} configuré{status.providerCount > 1 ? "s" : ""} / {status.providers.length}
+            </p>
+            {status.providers.map((provider, index) => (
+              <div
+                key={`${provider.provider}-${provider.baseUrl}`}
+                className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--line)] px-3 py-2 text-xs"
+              >
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--bg-soft)] font-semibold">
+                  {index + 1}
+                </span>
+                <span className="font-semibold">{provider.label}</span>
+                <span
+                  className={
+                    provider.configured
+                      ? "rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700"
+                      : "rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-amber-700"
+                  }
+                >
+                  {provider.configured ? "prêt" : "clé manquante"}
+                </span>
+                <span className="w-full break-all text-[var(--muted)] sm:ml-auto sm:w-auto sm:text-right">
+                  {provider.model}
+                  {provider.keyHint !== "non renseignée" ? ` • ${provider.keyHint}` : ""}
+                </span>
+              </div>
+            ))}
+            <p className="text-[11px] leading-5 text-[var(--muted)]">
+              Ordre lu depuis <code>AI_PROVIDER_ORDER</code> : {status.env.order}. Les clés restent côté serveur,
+              elles ne sont jamais envoyées au navigateur.
+            </p>
           </div>
         )}
       </div>
 
       <div className="card-surface p-4 sm:p-5">
-        <h3 className="text-lg font-semibold">Brancher un fournisseur (OpenCode, freemilk, OpenAI…)</h3>
-        <ol className="mt-3 space-y-3 text-sm leading-6 text-[var(--muted)]">
-          <li><strong className="text-[var(--text)]">1.</strong> Choisissez un fournisseur qui expose une URL compatible OpenAI (<code>…/v1/chat/completions</code>).</li>
-          <li><strong className="text-[var(--text)]">2.</strong> Récupérez son <strong>URL de base</strong>, sa <strong>clé API</strong> et le <strong>nom exact du modèle</strong>.</li>
-          <li><strong className="text-[var(--text)]">3.</strong> Ajoutez ces variables dans Vercel (Production) puis redéployez :</li>
+        <h3 className="text-lg font-semibold">Cascade gratuite : Gemini → Groq → Cloudflare</h3>
+        <p className="mt-1 text-xs leading-5 text-[var(--muted)]">
+          Les trois services parlent le même protocole OpenAI. Si l&apos;un est saturé (erreur 429) ou tombe,
+          LouLou essaie automatiquement le suivant, puis les réponses locales. Tu peux activer un seul,
+          deux ou les trois fournisseurs : la cascade s&apos;adapte aux clés présentes.
+        </p>
+
+        <ol className="mt-3 space-y-2 text-sm leading-6 text-[var(--muted)]">
+          <li><strong className="text-[var(--text)]">1.</strong> Crée une clé gratuite chez chaque fournisseur voulu (aucune carte bancaire).</li>
+          <li><strong className="text-[var(--text)]">2.</strong> Colle les variables ci-dessous dans Vercel → Settings → Environment Variables (Production).</li>
+          <li><strong className="text-[var(--text)]">3.</strong> Redéploie, puis clique sur « Tester la connexion ».</li>
         </ol>
 
         <pre className="mt-3 overflow-x-auto rounded-xl bg-[#2b211d] p-4 text-xs leading-6 text-[#f5ece6]">
-{`AI_BASE_URL=https://api.openai.com/v1
-AI_API_KEY=sk-...
-AI_MODEL=gpt-4.1-mini`}
+{`# Ordre de la cascade (du plus prioritaire au secours)
+AI_PROVIDER_ORDER=gemini,groq,cloudflare
+
+# 1. Google Gemini — https://aistudio.google.com/apikey
+GEMINI_API_KEY=AIza...
+GEMINI_MODEL=gemini-3.5-flash-lite
+
+# 2. Groq — https://console.groq.com/keys
+GROQ_API_KEY=gsk_...
+GROQ_MODEL=openai/gpt-oss-120b
+
+# 3. Cloudflare Workers AI — https://dash.cloudflare.com
+CLOUDFLARE_ACCOUNT_ID=...
+CLOUDFLARE_API_TOKEN=...
+CLOUDFLARE_MODEL=@cf/meta/llama-3.3-70b-instruct-fp8-fast`}
         </pre>
 
         <div className="mt-4 overflow-x-auto">
           <table className="w-full min-w-[560px] text-left text-xs">
             <thead className="text-[var(--muted)]">
-              <tr><th className="pb-2">Fournisseur</th><th className="pb-2">AI_BASE_URL</th><th className="pb-2">AI_MODEL (exemple)</th></tr>
+              <tr>
+                <th className="pb-2">Fournisseur</th>
+                <th className="pb-2">Gratuit</th>
+                <th className="pb-2">Modèle conseillé</th>
+              </tr>
             </thead>
             <tbody className="divide-y divide-[var(--line)]">
-              <tr><td className="py-2">OpenAI</td><td className="py-2">https://api.openai.com/v1</td><td className="py-2">gpt-4.1-mini</td></tr>
-              <tr><td className="py-2">OpenRouter</td><td className="py-2">https://openrouter.ai/api/v1</td><td className="py-2">openai/gpt-4o-mini</td></tr>
-              <tr><td className="py-2">Groq</td><td className="py-2">https://api.groq.com/openai/v1</td><td className="py-2">llama-3.3-70b-versatile</td></tr>
-              <tr><td className="py-2">Gemini (compat.)</td><td className="py-2">https://generativelanguage.googleapis.com/v1beta/openai</td><td className="py-2">gemini-2.5-flash</td></tr>
-              <tr><td className="py-2">Ollama local</td><td className="py-2">http://localhost:11434/v1</td><td className="py-2">llama3.2</td></tr>
+              <tr>
+                <td className="py-2">Google Gemini</td>
+                <td className="py-2">~15 req/min, ~1 500/jour</td>
+                <td className="py-2">gemini-3.5-flash-lite</td>
+              </tr>
+              <tr>
+                <td className="py-2">Groq</td>
+                <td className="py-2">30 req/min, 1 000/jour</td>
+                <td className="py-2">openai/gpt-oss-120b</td>
+              </tr>
+              <tr>
+                <td className="py-2">Cloudflare Workers AI</td>
+                <td className="py-2">10 000 neurons/jour</td>
+                <td className="py-2">@cf/meta/llama-3.3-70b-instruct-fp8-fast</td>
+              </tr>
             </tbody>
           </table>
         </div>
 
         <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-xs leading-5 text-amber-800">
-          Si votre service (OpenCode, freemilk ou un proxy interne) fournit une URL de type
-          <code> https://…/v1</code>, utilisez-la telle quelle comme <code>AI_BASE_URL</code>.
-          Si l&apos;URL se termine déjà par <code>/chat/completions</code>, elle est aussi acceptée.
+          <strong>OpenCode</strong> reste possible en secours manuel : renseigne <code>AI_BASE_URL=https://opencode.ai/inference/openai/v1</code>,
+          <code>AI_API_KEY</code> et <code>AI_MODEL</code> (modèle payant ou Go, les modèles <code>-free</code> ne marchent que dans le client OpenCode).
+          Si tu ajoutes cette configuration, retire l&apos;ancienne clé OpenAI : elle renvoie actuellement une erreur 429.
         </p>
-
-        <ol className="mt-4 space-y-2 text-sm leading-6 text-[var(--muted)]">
-          <li><strong className="text-[var(--text)]">4.</strong> Revenez ici et cliquez sur « Tester la connexion ».</li>
-          <li><strong className="text-[var(--text)]">5.</strong> Ouvrez la bulle de chat du site : la conseillère répond avec le catalogue réel.</li>
-        </ol>
       </div>
 
       <div className="card-surface p-4">
         <h3 className="text-lg font-semibold">Bon à savoir</h3>
         <ul className="mt-2 space-y-2 text-sm leading-6 text-[var(--muted)]">
           <li>• Le widget utilise le catalogue Medusa/Supabase actif et les informations de paiement de la boutique.</li>
-          <li>• Pour Ollama local, aucune clé n&apos;est nécessaire ; l&apos;URL doit être joignable depuis le serveur Next.js.</li>
-          <li>• En cas d&apos;indisponibilité, le site bascule automatiquement sur les réponses locales prévues.</li>
+          <li>• Un fournisseur en erreur 429 est mis en pause 5 minutes, un autre échec 1 minute, pour préserver les quotas.</li>
+          <li>• Le chat est limité à 30 messages par tranche de 10 minutes et par adresse IP.</li>
+          <li>• En cas d&apos;indisponibilité totale, le site bascule automatiquement sur les réponses locales prévues.</li>
           <li>• Les modèles et clés ne sont jamais exposés dans le navigateur.</li>
         </ul>
       </div>
