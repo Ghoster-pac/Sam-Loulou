@@ -126,6 +126,28 @@ Créer un service depuis le dépôt GitHub, puis :
 Ajouter un volume n'est pas nécessaire (les images sont servies par le
 storefront, pas stockées localement).
 
+### Fly.io
+
+Le fichier `fly.toml` est fourni dans ce dossier (région Paris `cdg`, 1 Go de RAM,
+machine maintenue allumée). Depuis `medusa/` :
+
+```bash
+fly apps create chez-loulou-medusa   # si le nom est pris, en choisir un autre
+fly secrets set \
+  MEDUSA_DATABASE_URL='postgresql://...:5432/postgres' \
+  JWT_SECRET="$(openssl rand -hex 32)" \
+  COOKIE_SECRET="$(openssl rand -hex 32)"
+fly deploy
+```
+
+L'application est ensuite disponible sur
+`https://chez-loulou-medusa.fly.dev` (l'URL est détectée automatiquement via
+`FLY_APP_NAME`). Vérifier avec :
+
+```bash
+curl https://chez-loulou-medusa.fly.dev/health
+```
+
 ### Variables d'environnement à renseigner dans la plateforme
 
 ```bash

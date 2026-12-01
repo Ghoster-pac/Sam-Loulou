@@ -5,8 +5,11 @@ loadEnv(process.env.NODE_ENV || "development", process.cwd());
 const backendUrl =
   process.env.MEDUSA_BACKEND_URL ||
   process.env.NEXT_PUBLIC_MEDUSA_BACKEND_URL ||
-  // Render expose automatiquement l'URL publique du service.
+  // Render / Fly exposent automatiquement l'URL publique du service.
   process.env.RENDER_EXTERNAL_URL ||
+  (process.env.FLY_APP_NAME
+    ? `https://${process.env.FLY_APP_NAME}.fly.dev`
+    : undefined) ||
   "http://localhost:9000";
 
 const storefrontUrl =
