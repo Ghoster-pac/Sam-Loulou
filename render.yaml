@@ -9,8 +9,11 @@ services:
     name: chez-loulou-medusa
     runtime: docker
     region: frankfurt
-    # 512 Mo suffisent (~290 Mo mesurés au démarrage). Passer à 1c-2g si OOM.
-    plan: 0.5c-512mb
+    # Plan GRATUIT : aucune carte requise. Limite : le service s'endort après
+    # 15 min sans trafic et met ~1 min à redémarrer (Render affiche une page
+    # d'attente). Un ping externe gratuit sur /health toutes les 5 min évite cela.
+    # Si tu ajoutes une carte plus tard : plan: 0.5c-512mb puis 1c-2g si besoin.
+    plan: free
     rootDir: medusa
     dockerfilePath: ./Dockerfile
     dockerContext: .
