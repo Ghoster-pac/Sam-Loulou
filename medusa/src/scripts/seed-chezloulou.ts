@@ -123,7 +123,11 @@ async function getDefaultShippingProfile(container: MedusaContainer, logger: any
   return data[0];
 }
 
-export default async function seedChezLoulou(container: MedusaContainer) {
+export default async function seedChezLoulou({
+  container,
+}: {
+  container: MedusaContainer;
+}) {
   const logger = container.resolve("logger") as any;
   const products = readLocalCatalog();
   logger.info(`Catalogue local chargé: ${products.length} produits`);

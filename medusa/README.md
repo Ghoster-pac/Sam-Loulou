@@ -26,16 +26,26 @@ npm install
 
 ### Réutiliser le Postgres Supabase
 
-Pour éviter une base supplémentaire, utilisez la **connexion directe** Supabase
-(port `5432`, pas le pooler) et isolez Medusa dans un schéma dédié :
+Pour éviter une base supplémentaire, isolez Medusa dans un schéma dédié :
 
 ```bash
-MEDUSA_DATABASE_URL=postgresql://...:5432/postgres
+# Connexion directe Supabase, ou session pooler si l'IPv6 n'est pas disponible.
+MEDUSA_DATABASE_URL=postgresql://user:password@host:5432/postgres
 MEDUSA_DATABASE_SCHEMA=medusa
 ```
 
 Ainsi les tables Medusa vont dans le schéma `medusa` et les tables de la
 boutique (`products`, `orders`, `reviews`…) restent intactes dans `public`.
+
+> **Important** : utilisez le port `5432` (connexion directe ou **session
+> pooler**), jamais le transaction pooler `6543` : les migrations et les verrous
+> PostgreSQL ont besoin d'une session stable.
+>
+> `MEDUSA_DATABASE_SCHEMA` ne suffit pas à lui seul : MikroORM n'applique pas ce
+> schéma au `search_path` des requêtes SQL brutes des migrations.
+> `medusa-config.ts` ajoute donc `options=-c search_path=medusa,public` à la
+> connexion, sinon les tables Medusa atterrissent dans `public` (exposé par
+> PostgREST sur Supabase).
 
 ## Migrations
 

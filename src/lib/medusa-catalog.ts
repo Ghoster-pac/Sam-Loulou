@@ -102,7 +102,9 @@ export function medusaProductToProduct(product: HttpTypes.StoreProduct): Product
     isNew: boolean(metadata.is_new),
     isTrending: boolean(metadata.is_trending),
     isFeatured: boolean(metadata.is_featured),
-    active: product.status === "published",
+    // L'API store ne renvoie que des produits publiés : si `status` n'est pas
+    // demandé/renvoyé, on considère le produit actif plutôt que de tout filtrer.
+    active: product.status ? product.status === "published" : true,
   };
 }
 
@@ -112,7 +114,8 @@ export async function fetchMedusaCatalog(limit = 200): Promise<Product[]> {
   const regionId = await getMedusaRegionId();
   const { products } = await medusa.store.product.list({
     limit,
-    fields: "*variants.calculated_price,+variants.inventory_quantity",
+    fields:
+      "*variants.calculated_price,+variants.inventory_quantity,+metadata,+status",
     ...(regionId ? { region_id: regionId } : {}),
   });
 
