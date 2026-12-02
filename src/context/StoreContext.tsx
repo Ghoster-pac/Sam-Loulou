@@ -21,6 +21,18 @@ export type Order = {
   promoCode?: string;
 };
 
+type PlaceOrderInput = {
+  payment: string;
+  shipping?: number;
+  discount?: number;
+  promoCode?: string;
+  loyaltyPoints?: number;
+  customer?: Order["customer"];
+  advancePercent?: number;
+};
+
+type PlaceOrderResult = { order?: Order; error?: string; warning?: string };
+
 type StoreCtx = {
   cart: CartItem[];
   wishlist: string[];
@@ -37,7 +49,7 @@ type StoreCtx = {
   login: (email: string, password: string) => Promise<{ error?: string }>;
   signup: (email: string, password: string, name: string) => Promise<{ error?: string }>;
   logout: () => void;
-  placeOrder: (data: { payment: string; shipping: number; discount?: number; promoCode?: string; loyaltyPoints?: number; customer?: Order["customer"]; advancePercent?: number }) => Promise<Order | null>;
+  placeOrder: (data: PlaceOrderInput) => Promise<PlaceOrderResult>;
 };
 
 const Ctx = createContext<StoreCtx | null>(null);
@@ -76,13 +88,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem("chezloulou-store");
-      if (raw) {
-        const p = JSON.parse(raw);
-        setCart(p.cart || []); setWishlist(p.wishlist || []); setOrders(p.orders || []);
+    const raw = typeof window !== "undefined" ? window.localStorage.getItem("chezloulou-store") : null;
+    const timer = window.setTimeout(() => {
+      try {
+        if (raw) {
+          const p = JSON.parse(raw);
+          setCart(p.cart || []); setWishlist(p.wishlist || []); setOrders(p.orders || []);
+        }
+      } catch {
+        // Stockage local illisible : on repart d'un panier vide.
       }
-    } catch {}
+    }, 0);
     if (supabase) {
       supabase.auth.getSession().then(({ data }) => {
         const u = data.session?.user;
@@ -93,7 +109,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setUser(u ? { id: u.id, email: u.email || "", name: (u.user_metadata?.full_name as string) || u.email?.split("@")[0] || "Cliente", phone: (u.user_metadata?.phone as string) } : null);
       });
     }
-    setHydrated(true);
+    const hydratedTimer = window.setTimeout(() => setHydrated(true), 0);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(hydratedTimer);
+    };
   }, []);
 
   useEffect(() => {
@@ -117,7 +137,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     });
   }, [user]);
 
-  useEffect(() => { void refreshOrders(); }, [refreshOrders]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void refreshOrders(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [refreshOrders]);
 
   const addToCart: StoreCtx["addToCart"] = (product, size, color, qty = 1) => {
     setCart(prev => {
@@ -152,78 +175,89 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return error ? { error: error.message } : {};
   };
   const logout = async () => { if (supabase) await supabase.auth.signOut(); setUser(null); };
-  const placeOrder: StoreCtx["placeOrder"] = async (data) => {
-    if (!cart.length) return null;
-    const subtotal = cartTotal;
-    const discount = data.discount || 0;
-    const total = Math.max(0, subtotal - discount + data.shipping);
-    const advancePercent = data.advancePercent ?? 30;
-    const advance = Math.round(total * advancePercent / 100);
-    const id = `CL-${Date.now().toString().slice(-8)}`;
-    const order: Order = {
-      id, date: new Date().toISOString(),
-      subtotal, shipping: data.shipping, discount, total, advance, remaining: total - advance,
-      status: "En attente d'avance",
-      items: cart.map(i => ({ id: i.product.id, name: i.product.name, price: i.product.price, qty: i.quantity, size: i.size, color: i.color, image: i.product.images?.[0] })),
+
+  const placeOrder = useCallback(async (data: PlaceOrderInput): Promise<PlaceOrderResult> => {
+    if (!cart.length) return { error: "Votre panier est vide." };
+
+    const payload = {
       payment: data.payment,
-      customer: data.customer, promoCode: data.promoCode,
+      promoCode: data.promoCode || undefined,
+      loyaltyPoints: data.loyaltyPoints || 0,
+      customer: data.customer,
+      items: cart.map(i => ({
+        id: i.product.id,
+        slug: i.product.slug,
+        name: i.product.name,
+        qty: i.quantity,
+        size: i.size,
+        color: i.color,
+      })),
     };
+
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (supabase) {
-      const { error } = await supabase.from("orders").insert({
-        id, user_id: user?.id || null,
-        customer_name: data.customer?.name || user?.name || "",
-        customer_phone: data.customer?.phone || user?.phone || "",
-        customer_email: data.customer?.email || user?.email || null,
-        city: data.customer?.city || "Abidjan",
-        commune: data.customer?.commune || "Cocody",
-        address: data.customer?.address || "",
-        subtotal, shipping: data.shipping, discount, total, advance, remaining: total - advance,
-        payment_method: data.payment, promo_code: data.promoCode || null, status: order.status,
-        items: cart.map(i => ({ id: i.product.id, name: i.product.name, price: i.product.price, qty: i.quantity, size: i.size, color: i.color, image: i.product.images[0] })),
-      });
-      if (error) console.error("Erreur enregistrement commande Supabase:", error.message);
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (token) headers.Authorization = `Bearer ${token}`;
     }
 
-    if (supabase && user && data.loyaltyPoints) {
-      const { error: redeemError } = await supabase.rpc("redeem_loyalty_points", {
-        p_points: data.loyaltyPoints,
-        p_reason: `Commande ${id}`,
-      });
-      if (redeemError) console.error("Erreur utilisation points fidélité:", redeemError.message);
-    }
-
-    const customerEmail = data.customer?.email || user?.email || "";
-    if (customerEmail) {
-      void fetch("/api/order-email", {
+    let response: Response;
+    try {
+      response = await fetch("/api/orders", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id,
-          customerName: data.customer?.name || user?.name || "Cliente",
-          customerEmail,
-          customerPhone: data.customer?.phone || user?.phone || "",
-          city: data.customer?.city || "Abidjan",
-          commune: data.customer?.commune || "Cocody",
-          address: data.customer?.address || "",
-          subtotal,
-          shipping: data.shipping,
-          discount,
-          total,
-          advance,
-          remaining: total - advance,
-          payment: data.payment,
-          promoCode: data.promoCode || null,
-          items: cart.map(i => ({ name: i.product.name, price: i.product.price, qty: i.quantity, size: i.size, color: i.color })),
-        }),
-      }).catch((e) => console.error("Erreur envoi email commande:", e));
+        headers,
+        body: JSON.stringify(payload),
+      });
+    } catch {
+      return { error: "Connexion au serveur impossible. Vérifiez votre réseau et réessayez." };
     }
 
-    setOrders(prev => [order, ...prev]);
-    setCart([]);
-    return order;
-  };
+    const json = await response.json().catch(() => ({})) as {
+      error?: string;
+      warning?: string;
+      order?: {
+        id: string;
+        date: string;
+        subtotal: number;
+        shipping: number;
+        discount: number;
+        total: number;
+        advance: number;
+        remaining: number;
+        status: string;
+        payment: string;
+        promoCode?: string;
+        items: OrderItem[];
+        customer: Order["customer"];
+      };
+    };
 
-  const value = useMemo(() => ({ cart, wishlist, user, orders, refreshOrders, addToCart, removeFromCart, updateQty, clearCart, toggleWishlist, cartCount, cartTotal, login, signup, logout, placeOrder }), [cart, wishlist, user, orders, refreshOrders, cartCount, cartTotal]);
+    if (!response.ok || !json.order) {
+      return { error: json.error || "Impossible de finaliser la commande. Réessayez." };
+    }
+
+    const order: Order = {
+      id: json.order.id,
+      date: json.order.date,
+      subtotal: json.order.subtotal,
+      shipping: json.order.shipping,
+      discount: json.order.discount,
+      total: json.order.total,
+      advance: json.order.advance,
+      remaining: json.order.remaining,
+      status: json.order.status,
+      payment: json.order.payment,
+      promoCode: json.order.promoCode,
+      items: json.order.items,
+      customer: json.order.customer,
+    };
+
+    setOrders(prev => [order, ...prev.filter(existing => existing.id !== order.id)]);
+    setCart([]);
+    return { order, warning: json.warning };
+  }, [cart]);
+
+  const value = useMemo(() => ({ cart, wishlist, user, orders, refreshOrders, addToCart, removeFromCart, updateQty, clearCart, toggleWishlist, cartCount, cartTotal, login, signup, logout, placeOrder }), [cart, wishlist, user, orders, refreshOrders, cartCount, cartTotal, placeOrder]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

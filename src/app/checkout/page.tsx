@@ -6,6 +6,8 @@ import { formatPrice } from "@/data/catalog";
 import { site, deliveryZones } from "@/lib/site";
 import { supabase } from "@/lib/supabase";
 
+type SeasonPromo = { code: string; percent: number; name: string };
+
 export default function CheckoutPage() {
   const { cart, cartTotal, placeOrder, user } = useStore();
   const router = useRouter();
@@ -20,9 +22,15 @@ export default function CheckoutPage() {
   const [promoMsg, setPromoMsg] = useState("");
   const [pointsBalance, setPointsBalance] = useState(0);
   const [rewardPoints, setRewardPoints] = useState(0);
+  const [seasonsPromos, setSeasonsPromos] = useState<SeasonPromo[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [orderError, setOrderError] = useState("");
 
   useEffect(() => {
-    if (!supabase || !user) { setPointsBalance(0); return; }
+    if (!supabase || !user) {
+      const timer = window.setTimeout(() => setPointsBalance(0), 0);
+      return () => window.clearTimeout(timer);
+    }
     supabase
       .from("loyalty_accounts")
       .select("points")
@@ -31,14 +39,35 @@ export default function CheckoutPage() {
       .then(({ data }) => setPointsBalance(Number(data?.points) || 0));
   }, [user]);
 
+  useEffect(() => {
+    fetch("/api/seasons")
+      .then((res) => res.json())
+      .then((data: { seasons?: Array<{ promoCode?: string | null; discountPercent?: number; name?: string; active?: boolean }> }) => {
+        const promos = (data.seasons || [])
+          .filter((season) => season.active && season.promoCode && (season.discountPercent || 0) > 0)
+          .map((season) => ({
+            code: String(season.promoCode).toUpperCase(),
+            percent: Number(season.discountPercent) || 0,
+            name: String(season.name || "Offre"),
+          }));
+        setSeasonsPromos(promos);
+      })
+      .catch(() => setSeasonsPromos([]));
+  }, []);
+
   const zone = deliveryZones.find(z => z.name === commune) || deliveryZones[0];
   const shipping = cartTotal >= site.freeShippingFrom ? 0 : zone.fee;
-  const promoDiscount = useMemo(() => {
-    if (promo.trim().toUpperCase() === site.promoLaunch.code) return Math.round(cartTotal * site.promoLaunch.percent / 100);
-    return 0;
-  }, [promo, cartTotal]);
+
+  const promoPercent = useMemo(() => {
+    const code = promo.trim().toUpperCase();
+    if (!code) return 0;
+    if (code === site.promoLaunch.code.toUpperCase()) return site.promoLaunch.percent;
+    return seasonsPromos.find((candidate) => candidate.code === code)?.percent ?? 0;
+  }, [promo, seasonsPromos]);
+
+  const promoDiscount = Math.round(cartTotal * promoPercent / 100);
   const reward = site.loyaltyRewards.find(r => r.points === rewardPoints);
-  const loyaltyDiscount = reward?.amount || 0;
+  const loyaltyDiscount = Math.min(reward?.amount || 0, cartTotal - promoDiscount);
   const discount = promoDiscount + loyaltyDiscount;
   const total = Math.max(0, cartTotal - discount + shipping);
   const advance = Math.round(total * site.advancePaymentPercent / 100);
@@ -46,17 +75,25 @@ export default function CheckoutPage() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const order = await placeOrder({
-      payment, shipping, discount,
-      promoCode: promoDiscount ? promo.trim().toUpperCase() : undefined,
-      loyaltyPoints: rewardPoints,
-      customer: { name, phone, email, city, commune, address },
-      advancePercent: site.advancePaymentPercent,
-    });
-    if (order) {
+    setOrderError("");
+    setSubmitting(true);
+    try {
+      const result = await placeOrder({
+        payment,
+        promoCode: promoPercent > 0 ? promo.trim().toUpperCase() : undefined,
+        loyaltyPoints: rewardPoints,
+        customer: { name, phone, email, city, commune, address },
+      });
+      if (!result.order) {
+        setOrderError(result.error || "Impossible de finaliser la commande. Réessayez.");
+        return;
+      }
+      const order = result.order;
       const msg = encodeURIComponent(`Bonjour Chez Loulou, j'ai passé la commande ${order.id}. Total: ${formatPrice(order.total)}. Avance ${site.advancePaymentPercent}%: ${formatPrice(order.advance)}. Paiement: ${order.payment}. Commune: ${commune}.`);
       window.open(`https://wa.me/225${site.whatsapp.replace(/^0/, "")}?text=${msg}`, "_blank");
-      router.push(`/compte?order=${order.id}`);
+      router.push(`/compte?order=${order.id}${result.warning ? "&warning=1" : ""}`);
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -82,10 +119,21 @@ export default function CheckoutPage() {
 
           <h2 className="font-semibold text-xl pt-4">Code promo</h2>
           <div className="flex gap-2">
-            <input className="input" placeholder="Code promo" value={promo} onChange={e=>setPromo(e.target.value)} />
-            <button type="button" className="btn-secondary" onClick={()=>setPromoMsg(promoDiscount ? `Code ${site.promoLaunch.code} appliqué: -${site.promoLaunch.percent}%` : "Code invalide")}>Appliquer</button>
+            <input className="input" placeholder="Code promo" value={promo} onChange={e=>{setPromo(e.target.value);setPromoMsg("");}} />
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setPromoMsg(promoPercent ? `Code ${promo.trim().toUpperCase()} appliqué : -${promoPercent}%` : "Code invalide ou expiré")}
+            >
+              Appliquer
+            </button>
           </div>
-          {promoMsg && <div className={`text-sm ${promoDiscount ? "text-green-700" : "text-red-600"}`}>{promoMsg}</div>}
+          {promoMsg && <div className={`text-sm ${promoPercent ? "text-green-700" : "text-red-600"}`}>{promoMsg}</div>}
+          {seasonsPromos.length > 0 && (
+            <p className="text-xs text-[var(--muted)]">
+              Offres saisonnières actives : {seasonsPromos.map((season) => `${season.code} (-${season.percent}%)`).join(" • ")}
+            </p>
+          )}
 
           <h2 className="font-semibold text-xl pt-4">Points fidélité</h2>
           {user ? (
@@ -114,7 +162,15 @@ export default function CheckoutPage() {
             <div><strong>Condition de paiement :</strong> payer d&apos;abord <strong>{site.advancePaymentPercent}% d&apos;avance</strong> ({formatPrice(advance)}) pour confirmer la commande. Le reste ({formatPrice(remaining)}) est payable à la livraison/réception.</div>
             <div>Numéros Mobile Money: {site.mobileMoneyNumber1} / {site.mobileMoneyNumber2}. Après confirmation, vous serez redirigé vers WhatsApp pour finaliser le paiement.</div>
           </div>
-          <button className="btn-primary w-full !py-4">Confirmer la commande - Avance {formatPrice(advance)}</button>
+          {orderError && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              {orderError}
+            </div>
+          )}
+          <button className="btn-primary w-full !py-4 disabled:opacity-60" disabled={submitting}>
+            {submitting ? "Enregistrement en cours…" : `Confirmer la commande - Avance ${formatPrice(advance)}`}
+          </button>
+          <p className="text-xs text-[var(--muted)]">Les prix, le stock et le total sont vérifiés côté serveur avant l&apos;enregistrement.</p>
         </form>
 
         <div className="card-surface p-6 h-fit">
@@ -123,7 +179,7 @@ export default function CheckoutPage() {
             {cart.map(i => <div key={`${i.product.id}-${i.size}-${i.color}`} className="flex justify-between gap-4"><span>{i.product.name} × {i.quantity}</span><span>{formatPrice(i.product.price*i.quantity)}</span></div>)}
             <div className="border-t border-[var(--line)] pt-3 flex justify-between"><span>Sous-total</span><span>{formatPrice(cartTotal)}</span></div>
             <div className="flex justify-between"><span>Livraison ({zone.name}, {zone.delay})</span><span>{shipping===0?"Offerte":formatPrice(shipping)}</span></div>
-            <div className="flex justify-between text-green-700"><span>Réduction {promoDiscount ? `(${site.promoLaunch.code})` : ""}{loyaltyDiscount ? " (points fidélité)" : ""}</span><span>-{formatPrice(discount)}</span></div>
+            <div className="flex justify-between text-green-700"><span>Réduction {promoDiscount ? `(${promo.trim().toUpperCase()})` : ""}{loyaltyDiscount ? " (points fidélité)" : ""}</span><span>-{formatPrice(discount)}</span></div>
             <div className="flex justify-between font-bold text-base border-t border-[var(--line)] pt-3"><span>Total</span><span>{formatPrice(total)}</span></div>
             <div className="flex justify-between text-[var(--bordeaux)] font-semibold"><span>Avance {site.advancePaymentPercent}%</span><span>{formatPrice(advance)}</span></div>
             <div className="flex justify-between"><span>Reste à payer</span><span>{formatPrice(remaining)}</span></div>

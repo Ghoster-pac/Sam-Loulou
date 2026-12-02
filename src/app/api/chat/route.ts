@@ -2,12 +2,15 @@ import { NextResponse } from "next/server";
 import { products, formatPrice } from "@/data/catalog";
 import { supabase } from "@/lib/supabase";
 import { site } from "@/lib/site";
-import { fetchMedusaCatalog } from "@/lib/medusa-catalog";
-import { callAi } from "@/lib/ai";
+import { callAi, getAiCandidates } from "@/lib/ai";
+import { fetchMedusaServerProducts } from "@/lib/products-server";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 
 const CHAT_WINDOW_MS = 10 * 60_000;
 const CHAT_LIMIT = Number(process.env.CHAT_RATE_LIMIT ?? 30) || 30;
+const CATALOG_TTL_MS = 5 * 60_000;
+
+let catalogCache: { at: number; lines: string[] } | null = null;
 
 type ChatMsg = { role: "user" | "assistant"; content: string };
 type CatalogItem = {
@@ -31,6 +34,10 @@ function cleanHistory(value: unknown): ChatMsg[] {
 }
 
 async function catalogLines(): Promise<string[]> {
+  if (catalogCache && Date.now() - catalogCache.at < CATALOG_TTL_MS) {
+    return catalogCache.lines;
+  }
+
   let list: CatalogItem[] = products.slice(0, 40).map(p => ({
     name: p.name,
     category: p.category,
@@ -41,29 +48,10 @@ async function catalogLines(): Promise<string[]> {
     sizes: p.sizes,
   }));
 
-  if (supabase) {
-    const { data, error } = await supabase
-      .from("products")
-      .select("name,category,subcategory,price,old_price,colors,sizes")
-      .eq("active", true)
-      .limit(40);
-
-    if (!error && Array.isArray(data) && data.length) {
-      list = (data as Array<Record<string, unknown>>).map(r => ({
-        name: String(r.name ?? ""),
-        category: String(r.category ?? ""),
-        subcategory: String(r.subcategory ?? ""),
-        price: Number(r.price) || 0,
-        oldPrice: r.old_price ? Number(r.old_price) : null,
-        colors: Array.isArray(r.colors) ? r.colors.map(String) : [],
-        sizes: Array.isArray(r.sizes) ? r.sizes.map(String) : [],
-      }));
-    }
-  }
-
-  // Medusa est la source prioritaire du catalogue en production.
+  // Medusa est la source prioritaire, avec un timeout court pour ne pas
+  // bloquer la réponse quand le backend Render est à froid.
   try {
-    const medusaProducts = await fetchMedusaCatalog(40);
+    const medusaProducts = await fetchMedusaServerProducts(40);
     if (medusaProducts.length) {
       list = medusaProducts.slice(0, 40).map(p => ({
         name: p.name,
@@ -76,14 +64,42 @@ async function catalogLines(): Promise<string[]> {
       }));
     }
   } catch {
-    // On garde le catalogue local/Supabase si Medusa est momentanément indisponible.
+    // On garde le catalogue local si Medusa est momentanément indisponible.
   }
 
-  return list.map(p =>
+  if (supabase && list.length === products.slice(0, 40).length) {
+    try {
+      const { data, error } = await supabase
+        .from("products")
+        .select("name,category,subcategory,price,old_price,colors,sizes")
+        .eq("active", true)
+        .limit(40)
+        .abortSignal(AbortSignal.timeout(2500));
+
+      if (!error && Array.isArray(data) && data.length) {
+        list = (data as Array<Record<string, unknown>>).map(r => ({
+          name: String(r.name ?? ""),
+          category: String(r.category ?? ""),
+          subcategory: String(r.subcategory ?? ""),
+          price: Number(r.price) || 0,
+          oldPrice: r.old_price ? Number(r.old_price) : null,
+          colors: Array.isArray(r.colors) ? r.colors.map(String) : [],
+          sizes: Array.isArray(r.sizes) ? r.sizes.map(String) : [],
+        }));
+      }
+    } catch {
+      // Catalogue local conservé.
+    }
+  }
+
+  const lines = list.map(p =>
     `- ${p.name} | ${p.category} / ${p.subcategory} | ${formatPrice(p.price)}` +
     `${p.oldPrice ? ` (au lieu de ${formatPrice(p.oldPrice)})` : ""}` +
     ` | couleurs: ${p.colors.join(", ") || "—"} | tailles: ${p.sizes.join(", ") || "—"}`
   );
+
+  catalogCache = { at: Date.now(), lines };
+  return lines;
 }
 
 export async function POST(request: Request) {
@@ -101,6 +117,10 @@ export async function POST(request: Request) {
   }
 
   try {
+    if (!getAiCandidates().length) {
+      return NextResponse.json({ reply: null, source: "fallback" });
+    }
+
     const catalog = await catalogLines();
 
     const system = [

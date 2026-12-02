@@ -4,6 +4,7 @@ import { formatPrice } from "@/data/catalog";
 import { useProducts } from "@/context/ProductsContext";
 import { ProductCard } from "@/components/ProductCard";
 import { CampaignBanner } from "@/components/CampaignBanner";
+import { NewsletterForm } from "@/components/NewsletterForm";
 import { imageSrc } from "@/lib/images";
 
 export default function Home() {
@@ -121,10 +122,7 @@ export default function Home() {
             <h2 className="title-display text-4xl mt-2">Rejoignez l&apos;univers Chez LouLou</h2>
             <p className="mt-4 text-[var(--muted)] leading-7">Recevez les nouveautés, offres exclusives et conseils mode. Programme fidélité bientôt disponible pour récompenser vos achats.</p>
           </div>
-          <form className="flex flex-col sm:flex-row gap-3">
-            <input className="input" placeholder="Votre adresse email" type="email" />
-            <button type="button" className="btn-primary">S&apos;inscrire</button>
-          </form>
+          <NewsletterForm />
         </div>
       </section>
     </div>

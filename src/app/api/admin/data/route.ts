@@ -38,13 +38,14 @@ export async function GET(request: Request) {
 
   const admin = guard.admin;
 
-  const [ordersResult, reviewsResult, profilesResult, loyaltyResult, productsResult] =
+  const [ordersResult, reviewsResult, profilesResult, loyaltyResult, productsResult, newsletterResult] =
     await Promise.all([
       admin.from("orders").select("*").order("created_at", { ascending: false }).limit(300),
       admin.from("reviews").select("*").order("created_at", { ascending: false }).limit(200),
       admin.from("profiles").select("id,email,full_name,phone,role").order("created_at", { ascending: false }),
       admin.from("loyalty_accounts").select("user_id,points,lifetime_points,updated_at"),
       admin.from("products").select("id,name").limit(500),
+      admin.from("newsletter_subscribers").select("id,email,source,active,created_at").order("created_at", { ascending: false }).limit(500),
     ]);
 
   if (ordersResult.error) {
@@ -82,7 +83,10 @@ export async function GET(request: Request) {
   const reviews = (reviewsResult.data || []).map((review) => ({
     id: String(review.id),
     productId: String(review.product_id),
-    productName: productNames.get(String(review.product_id)) || String(review.product_id),
+    productName:
+      (review.product_name ? String(review.product_name) : "") ||
+      productNames.get(String(review.product_id)) ||
+      String(review.product_id),
     customerName: String(review.customer_name || ""),
     rating: Number(review.rating) || 0,
     comment: String(review.comment || ""),
@@ -103,10 +107,56 @@ export async function GET(request: Request) {
     };
   });
 
-  const totalRevenue = orders.reduce((sum, order) => sum + order.total, 0);
+  const newsletter = (newsletterResult.data || []).map((row) => ({
+    id: String(row.id),
+    email: String(row.email || ""),
+    source: String(row.source || "site"),
+    active: row.active !== false,
+    createdAt: String(row.created_at || ""),
+  }));
+
+  const delivered = orders.filter((order) => order.status === "Livrée");
+  const totalRevenue = delivered.reduce((sum, order) => sum + order.total, 0);
+  const pipelineRevenue = orders
+    .filter((order) => !["Annulée", "Remboursée"].includes(order.status))
+    .reduce((sum, order) => sum + order.total, 0);
   const pendingAdvance = orders
     .filter((order) => !["Payée", "Remboursée"].includes(order.paymentStatus))
     .reduce((sum, order) => sum + order.remaining, 0);
+  const paidAdvance = orders
+    .filter((order) => ["Payée", "Avance reçue"].includes(order.paymentStatus))
+    .reduce((sum, order) => sum + order.advance, 0);
+
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const todayOrders = orders.filter((order) => order.createdAt.slice(0, 10) === todayKey);
+
+  const series: Array<{ date: string; orders: number; revenue: number }> = [];
+  for (let index = 13; index >= 0; index -= 1) {
+    const day = new Date();
+    day.setHours(0, 0, 0, 0);
+    day.setDate(day.getDate() - index);
+    const key = day.toISOString().slice(0, 10);
+    const dayOrders = orders.filter((order) => order.createdAt.slice(0, 10) === key);
+    series.push({
+      date: key,
+      orders: dayOrders.length,
+      revenue: dayOrders.reduce((sum, order) => sum + order.total, 0),
+    });
+  }
+
+  const topMap = new Map<string, { name: string; qty: number; revenue: number }>();
+  for (const order of orders) {
+    for (const item of order.items as Array<{ name?: string; qty?: number; price?: number }>) {
+      const name = String(item.name || "").trim();
+      if (!name) continue;
+      const current = topMap.get(name) || { name, qty: 0, revenue: 0 };
+      const qty = Number(item.qty) || 1;
+      current.qty += qty;
+      current.revenue += (Number(item.price) || 0) * qty;
+      topMap.set(name, current);
+    }
+  }
+  const topProducts = Array.from(topMap.values()).sort((a, b) => b.qty - a.qty).slice(0, 8);
 
   return Response.json({
     orders,
@@ -119,14 +169,23 @@ export async function GET(request: Request) {
       role: profile.role,
     })),
     loyalty,
+    newsletter,
+    series,
+    topProducts,
     stats: {
       ordersCount: orders.length,
       revenue: totalRevenue,
+      pipelineRevenue,
+      paidAdvance,
       pendingAdvance,
+      todayOrders: todayOrders.length,
+      todayRevenue: todayOrders.reduce((sum, order) => sum + order.total, 0),
+      averageBasket: orders.length ? Math.round(pipelineRevenue / orders.length) : 0,
       pendingReviews: reviews.filter((review) => review.status === "En attente").length,
       approvedReviews: reviews.filter((review) => review.status === "Approuvé").length,
       customers: profiles.filter((profile) => profile.role !== "admin").length,
       loyaltyPoints: loyalty.reduce((sum, account) => sum + account.points, 0),
+      subscribers: newsletter.filter((subscriber) => subscriber.active).length,
     },
   });
 }

@@ -1,15 +1,17 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Product } from "@/data/catalog";
 import { formatPrice } from "@/data/catalog";
 import { useAdmin, adminFetch, type AdminUser } from "@/lib/admin";
 import { useProducts } from "@/context/ProductsContext";
 import { deliveryZones, loyaltyTier, site } from "@/lib/site";
+import { supabase } from "@/lib/supabase";
 import { ProductEditor } from "./ProductEditor";
 
-type Tab =
+type Section =
   | "overview"
   | "products"
   | "stock"
@@ -19,19 +21,25 @@ type Tab =
   | "loyalty"
   | "customers"
   | "marketing"
-  | "ai";
+  | "seasons"
+  | "ai"
+  | "settings";
 
-const TABS: Array<{ id: Tab; label: string; icon: string }> = [
-  { id: "overview", label: "Vue d'ensemble", icon: "◈" },
-  { id: "products", label: "Produits", icon: "▣" },
-  { id: "stock", label: "Stock", icon: "▤" },
-  { id: "orders", label: "Commandes", icon: "▥" },
-  { id: "payments", label: "Paiements", icon: "◍" },
-  { id: "reviews", label: "Avis", icon: "★" },
-  { id: "loyalty", label: "Fidélité", icon: "♡" },
-  { id: "customers", label: "Clientes", icon: "☺" },
-  { id: "marketing", label: "Marketing", icon: "✦" },
-  { id: "ai", label: "IA", icon: "✧" },
+export type AdminSection = Section;
+
+const TABS: Array<{ id: Section; label: string; icon: string; href: string }> = [
+  { id: "overview", label: "Vue d'ensemble", icon: "◈", href: "/admin" },
+  { id: "products", label: "Produits", icon: "▣", href: "/admin/produits" },
+  { id: "stock", label: "Stock", icon: "▤", href: "/admin/stock" },
+  { id: "orders", label: "Commandes", icon: "▥", href: "/admin/commandes" },
+  { id: "payments", label: "Paiements", icon: "◍", href: "/admin/paiements" },
+  { id: "reviews", label: "Avis", icon: "★", href: "/admin/avis" },
+  { id: "loyalty", label: "Fidélité", icon: "♡", href: "/admin/fidelite" },
+  { id: "customers", label: "Clientes", icon: "☺", href: "/admin/clients" },
+  { id: "marketing", label: "Marketing", icon: "✦", href: "/admin/marketing" },
+  { id: "seasons", label: "Saisons", icon: "❋", href: "/admin/saisons" },
+  { id: "ai", label: "IA", icon: "✧", href: "/admin/ia" },
+  { id: "settings", label: "Paramètres", icon: "⚙", href: "/admin/parametres" },
 ];
 
 const ORDER_STATUSES = [
@@ -99,19 +107,36 @@ type AdminLoyalty = {
   updatedAt: string;
 };
 
+type AdminNewsletter = {
+  id: string;
+  email: string;
+  source: string;
+  active: boolean;
+  createdAt: string;
+};
+
 type AdminData = {
   orders: AdminOrder[];
   reviews: AdminReview[];
   profiles: AdminProfile[];
   loyalty: AdminLoyalty[];
+  newsletter: AdminNewsletter[];
+  series: Array<{ date: string; orders: number; revenue: number }>;
+  topProducts: Array<{ name: string; qty: number; revenue: number }>;
   stats: {
     ordersCount: number;
     revenue: number;
+    pipelineRevenue: number;
+    paidAdvance: number;
     pendingAdvance: number;
+    todayOrders: number;
+    todayRevenue: number;
+    averageBasket: number;
     pendingReviews: number;
     approvedReviews: number;
     customers: number;
     loyaltyPoints: number;
+    subscribers: number;
   };
 };
 
@@ -205,6 +230,8 @@ function LoginGate({
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetMessage, setResetMessage] = useState("");
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -219,6 +246,33 @@ function LoginGate({
       if (result.error) setError(result.error);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function forgotPassword() {
+    setError("");
+    setResetMessage("");
+    if (!email.trim()) {
+      setError("Indiquez d'abord votre email administrateur.");
+      return;
+    }
+    if (!supabase) {
+      setError("La réinitialisation n'est pas disponible pour le moment.");
+      return;
+    }
+    setResetBusy(true);
+    try {
+      const origin = typeof window !== "undefined" ? window.location.origin : site.url;
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${origin}/compte?reset=1`,
+      });
+      setResetMessage(
+        resetError
+          ? resetError.message
+          : "Si ce compte existe, un lien de réinitialisation vient d'être envoyé."
+      );
+    } finally {
+      setResetBusy(false);
     }
   }
 
@@ -267,10 +321,20 @@ function LoginGate({
               />
             </Field>
             {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+            {resetMessage && <p className="rounded-xl bg-[var(--bg-soft)] px-4 py-3 text-sm text-[var(--muted)]">{resetMessage}</p>}
             <button type="submit" disabled={busy} className="btn-primary w-full disabled:opacity-60">
               {busy ? "Connexion…" : "Se connecter"}
             </button>
           </form>
+
+          <button
+            type="button"
+            onClick={() => void forgotPassword()}
+            disabled={resetBusy}
+            className="mt-3 block w-full text-center text-xs font-semibold text-[var(--bordeaux)] underline disabled:opacity-60"
+          >
+            {resetBusy ? "Envoi du lien…" : "Mot de passe oublié ?"}
+          </button>
 
           <p className="mt-4 text-center text-xs leading-5 text-[var(--muted)]">
             Aucune donnée de gestion n&apos;est affichée avant authentification.
@@ -285,7 +349,7 @@ function LoginGate({
   );
 }
 
-export function AdminApp() {
+export function AdminApp({ section = "overview" }: { section?: AdminSection }) {
   const { loading, user, isAdmin, signIn, signOut } = useAdmin();
 
   if (loading) {
@@ -306,12 +370,12 @@ export function AdminApp() {
     return <LoginGate user={user} signIn={signIn} signOut={signOut} />;
   }
 
-  return <AdminDashboard user={user} signOut={signOut} />;
+  return <AdminDashboard user={user} signOut={signOut} section={section} />;
 }
 
-function AdminDashboard({ user, signOut }: { user: AdminUser; signOut: () => Promise<void> }) {
+function AdminDashboard({ user, signOut, section }: { user: AdminUser; signOut: () => Promise<void>; section: Section }) {
+  const router = useRouter();
   const { allProducts, source, refresh, saveProduct, archiveProduct, deleteProduct } = useProducts();
-  const [tab, setTab] = useState<Tab>("overview");
   const [data, setData] = useState<AdminData | null>(null);
   const [adminProducts, setAdminProducts] = useState<Product[] | null>(null);
   const [loadingData, setLoadingData] = useState(true);
@@ -492,10 +556,10 @@ function AdminDashboard({ user, signOut }: { user: AdminUser; signOut: () => Pro
   }, []);
 
   useEffect(() => {
-    if (tab !== "ai" || ai) return;
+    if (section !== "ai" || ai) return;
     const timer = window.setTimeout(() => void loadAi(), 0);
     return () => window.clearTimeout(timer);
-  }, [tab, ai, loadAi]);
+  }, [section, ai, loadAi]);
 
   async function testAi() {
     setAiTesting(true);
@@ -529,6 +593,11 @@ function AdminDashboard({ user, signOut }: { user: AdminUser; signOut: () => Pro
     }
   }
 
+  const goTo = useCallback((next: Section) => {
+    const target = TABS.find((item) => item.id === next)?.href || "/admin";
+    router.push(target);
+  }, [router]);
+
   return (
     <main className="pb-16">
       <div className="bg-[var(--bordeaux)] text-white">
@@ -561,19 +630,19 @@ function AdminDashboard({ user, signOut }: { user: AdminUser; signOut: () => Pro
         <div className="container-shell py-2">
           <div className="flex gap-1.5 overflow-x-auto pb-1">
             {TABS.map((item) => (
-              <button
+              <Link
                 key={item.id}
-                type="button"
-                onClick={() => setTab(item.id)}
+                href={item.href}
+                scroll={false}
                 className={`shrink-0 rounded-full px-3 py-2 text-xs font-semibold transition sm:text-sm ${
-                  tab === item.id
+                  section === item.id
                     ? "bg-[var(--bordeaux)] text-white"
                     : "border border-[var(--line)] bg-white text-[var(--muted)] hover:text-[var(--text)]"
                 }`}
               >
                 <span className="mr-1 opacity-80">{item.icon}</span>
                 {item.label}
-              </button>
+              </Link>
             ))}
           </div>
         </div>
@@ -598,17 +667,17 @@ function AdminDashboard({ user, signOut }: { user: AdminUser; signOut: () => Pro
           <div className="card-surface p-8 text-center text-sm text-[var(--muted)]">Chargement des données…</div>
         )}
 
-        {data && tab === "overview" && (
+        {data && section === "overview" && (
           <Overview
             data={data}
             stats={stats}
             productStats={productStats}
-            onGo={setTab}
+            onGo={goTo}
             onNewProduct={() => setEditor({ open: true, product: null })}
           />
         )}
 
-        {tab === "products" && (
+        {section === "products" && (
           <ProductsPanel
             products={catalogProducts}
             source={source}
@@ -616,11 +685,11 @@ function AdminDashboard({ user, signOut }: { user: AdminUser; signOut: () => Pro
             onEdit={(product) => setEditor({ open: true, product })}
             onArchive={setProductActive}
             onDelete={removeProduct}
-            onGoStock={() => setTab("stock")}
+            onGoStock={() => goTo("stock")}
           />
         )}
 
-        {tab === "stock" && (
+        {section === "stock" && (
           <StockPanel
             products={catalogProducts}
             onSaveStock={saveStock}
@@ -629,29 +698,31 @@ function AdminDashboard({ user, signOut }: { user: AdminUser; signOut: () => Pro
           />
         )}
 
-        {data && tab === "orders" && (
+        {data && section === "orders" && (
           <OrdersPanel data={data} onUpdate={updateOrder} />
         )}
 
-        {data && tab === "payments" && (
+        {data && section === "payments" && (
           <PaymentsPanel data={data} onUpdate={updateOrder} />
         )}
 
-        {data && tab === "reviews" && (
+        {data && section === "reviews" && (
           <ReviewsPanel data={data} onUpdate={updateReview} />
         )}
 
-        {data && tab === "loyalty" && (
+        {data && section === "loyalty" && (
           <LoyaltyPanel data={data} onAdjust={adjustLoyalty} />
         )}
 
-        {data && tab === "customers" && (
+        {data && section === "customers" && (
           <CustomersPanel data={data} onChangeRole={changeRole} />
         )}
 
-        {tab === "marketing" && <MarketingPanel />}
+        {data && section === "marketing" && <MarketingPanel data={data} />}
 
-        {tab === "ai" && (
+        {section === "seasons" && <SeasonsPanel onToast={setToast} onError={setError} />}
+
+        {section === "ai" && (
           <AiPanel
             status={ai}
             testing={aiTesting}
@@ -659,6 +730,10 @@ function AdminDashboard({ user, signOut }: { user: AdminUser; signOut: () => Pro
             onReload={loadAi}
             onTest={testAi}
           />
+        )}
+
+        {data && section === "settings" && (
+          <SettingsPanel data={data} user={user} source={source} />
         )}
       </div>
 
@@ -686,20 +761,37 @@ function Overview({
   data: AdminData;
   stats: AdminData["stats"] | undefined;
   productStats: { total: number; lowStock: number; outOfStock: number };
-  onGo: (tab: Tab) => void;
+  onGo: (tab: Section) => void;
   onNewProduct: () => void;
 }) {
+  const maxRevenue = Math.max(1, ...data.series.map((day) => day.revenue));
+  const alerts = [
+    productStats.outOfStock > 0
+      ? { tone: "rose", label: `${productStats.outOfStock} produit(s) en rupture`, action: () => onGo("stock") }
+      : null,
+    productStats.lowStock > 0
+      ? { tone: "amber", label: `${productStats.lowStock} produit(s) en stock faible`, action: () => onGo("stock") }
+      : null,
+    (stats?.pendingReviews ?? 0) > 0
+      ? { tone: "amber", label: `${stats?.pendingReviews} avis à modérer`, action: () => onGo("reviews") }
+      : null,
+    (stats?.pendingAdvance ?? 0) > 0
+      ? { tone: "default", label: `${formatPrice(stats?.pendingAdvance ?? 0)} à encaisser`, action: () => onGo("payments") }
+      : null,
+  ].filter((alert): alert is { tone: string; label: string; action: () => void } => alert !== null);
+
   return (
     <div className="space-y-5">
       <section>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="eyebrow">Aujourd&apos;hui</p>
+            <p className="eyebrow">{new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "2-digit", month: "long", year: "numeric" })}</p>
             <h2 className="title-display text-3xl">Vue d&apos;ensemble</h2>
+            <p className="mt-1 text-xs text-[var(--muted)]">Pilotez la boutique, les ventes et les saisons depuis un seul endroit.</p>
           </div>
           <div className="flex gap-2">
             <button type="button" onClick={onNewProduct} className="btn-primary flex-1 sm:flex-none">
-              + Ajouter un produit
+              + Nouveau produit
             </button>
             <button type="button" onClick={() => onGo("orders")} className="btn-secondary flex-1 sm:flex-none">
               Commandes
@@ -709,10 +801,71 @@ function Overview({
       </section>
 
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard label="Aujourd'hui" value={formatPrice(stats?.todayRevenue ?? 0)} hint={`${stats?.todayOrders ?? 0} commande(s) du jour`} />
+        <StatCard label="CA livré" value={formatPrice(stats?.revenue ?? 0)} hint={`${stats?.ordersCount ?? 0} commande(s) au total`} />
+        <StatCard label="Reste à encaisser" value={formatPrice(stats?.pendingAdvance ?? 0)} hint={`Avances reçues : ${formatPrice(stats?.paidAdvance ?? 0)}`} />
+        <StatCard label="Panier moyen" value={formatPrice(stats?.averageBasket ?? 0)} hint="Toutes commandes confondues" />
+      </section>
+
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Produits actifs" value={String(productStats.total)} hint={`${productStats.lowStock} en stock faible`} />
-        <StatCard label="Commandes" value={String(stats?.ordersCount ?? 0)} hint={`${formatPrice(stats?.revenue ?? 0)} de chiffre d'affaires`} />
-        <StatCard label="Reste à encaisser" value={formatPrice(stats?.pendingAdvance ?? 0)} hint="Avances et soldes en attente" />
-        <StatCard label="Avis en attente" value={String(stats?.pendingReviews ?? 0)} hint={`${stats?.approvedReviews ?? 0} avis publiés`} />
+        <StatCard label="Clientes" value={String(stats?.customers ?? 0)} hint={`${stats?.subscribers ?? 0} abonnée(s) newsletter`} />
+        <StatCard label="Avis publiés" value={String(stats?.approvedReviews ?? 0)} hint={`${stats?.pendingReviews ?? 0} en attente`} />
+        <StatCard label="Points fidélité" value={String(stats?.loyaltyPoints ?? 0)} hint="En circulation" />
+      </section>
+
+      {alerts.length > 0 && (
+        <section className="card-surface p-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-lg font-semibold">À traiter</h3>
+            <span className="badge bg-[var(--bg-soft)] text-[var(--muted)]">{alerts.length}</span>
+          </div>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {alerts.map((alert) => (
+              <button
+                key={alert.label}
+                type="button"
+                onClick={alert.action}
+                className={`flex items-center justify-between rounded-xl border px-3 py-3 text-left text-sm ${
+                  alert.tone === "rose"
+                    ? "border-rose-200 bg-rose-50 text-rose-800"
+                    : alert.tone === "amber"
+                      ? "border-amber-200 bg-amber-50 text-amber-800"
+                      : "border-[var(--line)] bg-[var(--bg-soft)]"
+                }`}
+              >
+                <span>{alert.label}</span>
+                <span className="text-xs font-semibold underline">Traiter</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="card-surface p-4 sm:p-5">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h3 className="text-lg font-semibold">Activité des 14 derniers jours</h3>
+            <p className="text-xs text-[var(--muted)]">Chiffre d&apos;affaires encaissé et commandes reçues.</p>
+          </div>
+          <button type="button" onClick={() => onGo("orders")} className="text-xs font-semibold text-[var(--bordeaux)] underline">
+            Détail
+          </button>
+        </div>
+        <div className="mt-4 flex h-36 items-end gap-1.5">
+          {data.series.map((day) => {
+            const height = Math.max(4, Math.round((day.revenue / maxRevenue) * 100));
+            return (
+              <div key={day.date} className="group flex min-w-0 flex-1 flex-col items-center justify-end gap-1" title={`${day.date} : ${formatPrice(day.revenue)} • ${day.orders} commande(s)`}>
+                <div
+                  className={`w-full rounded-t-md transition ${day.revenue > 0 ? "bg-[var(--bordeaux)]/80 group-hover:bg-[var(--bordeaux)]" : "bg-[var(--line)]"}`}
+                  style={{ height: `${height}%` }}
+                />
+                <span className="hidden text-[9px] text-[var(--muted)] sm:block">{day.date.slice(8, 10)}</span>
+              </div>
+            );
+          })}
+        </div>
       </section>
 
       <section className="grid gap-4 lg:grid-cols-2">
@@ -727,7 +880,7 @@ function Overview({
             <p className="mt-4 text-sm text-[var(--muted)]">Aucune commande pour le moment.</p>
           ) : (
             <div className="mt-3 divide-y divide-[var(--line)]">
-              {data.orders.slice(0, 4).map((order) => (
+              {data.orders.slice(0, 5).map((order) => (
                 <div key={order.id} className="flex items-center justify-between gap-3 py-3">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold">{order.customerName || "Cliente"}</p>
@@ -745,45 +898,94 @@ function Overview({
 
         <div className="card-surface p-4 sm:p-5">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-lg font-semibold">Stock à surveiller</h3>
-            <button type="button" onClick={() => onGo("stock")} className="text-xs font-semibold text-[var(--bordeaux)] underline">
-              Gérer le stock
+            <h3 className="text-lg font-semibold">Meilleures ventes</h3>
+            <button type="button" onClick={() => onGo("products")} className="text-xs font-semibold text-[var(--bordeaux)] underline">
+              Catalogue
             </button>
           </div>
-          {productStats.lowStock === 0 ? (
-            <p className="mt-4 text-sm text-emerald-700">Tous les produits ont un stock confortable.</p>
+          {data.topProducts.length === 0 ? (
+            <p className="mt-4 text-sm text-[var(--muted)]">Les produits les plus vendus apparaîtront après les premières commandes.</p>
           ) : (
-            <div className="mt-3 space-y-2">
-              {data.orders.length === 0 && (
-                <p className="text-xs text-[var(--muted)]">Astuce : ajustez le stock depuis l&apos;onglet Stock.</p>
-              )}
-              <button
-                type="button"
-                onClick={() => onGo("stock")}
-                className="flex w-full items-center justify-between rounded-xl border border-[var(--line)] bg-[var(--bg-soft)] px-3 py-3 text-left"
-              >
-                <span className="text-sm">Produits à 3 unités ou moins</span>
-                <span className="badge bg-amber-100 text-amber-800">{productStats.lowStock}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onGo("stock")}
-                className="flex w-full items-center justify-between rounded-xl border border-[var(--line)] bg-white px-3 py-3 text-left"
-              >
-                <span className="text-sm">Produits en rupture</span>
-                <span className="badge bg-rose-100 text-rose-700">{productStats.outOfStock}</span>
-              </button>
+            <div className="mt-3 divide-y divide-[var(--line)]">
+              {data.topProducts.map((product, index) => (
+                <div key={product.name} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[var(--bg-soft)] text-xs font-semibold">{index + 1}</span>
+                    <span className="truncate">{product.name}</span>
+                  </div>
+                  <span className="shrink-0 text-xs text-[var(--muted)]">{product.qty} vendu(s) • {formatPrice(product.revenue)}</span>
+                </div>
+              ))}
             </div>
           )}
         </div>
       </section>
 
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <QuickCard title="Paiements" text={`${formatPrice(stats?.pendingAdvance ?? 0)} restent à encaisser.`} action="Suivre les paiements" onClick={() => onGo("payments")} />
-        <QuickCard title="Avis clientes" text={`${stats?.pendingReviews ?? 0} avis attendent une modération.`} action="Modérer les avis" onClick={() => onGo("reviews")} />
-        <QuickCard title="Fidélité" text={`${stats?.loyaltyPoints ?? 0} points en circulation.`} action="Gérer la fidélité" onClick={() => onGo("loyalty")} />
+      <SeasonSummary onManage={() => onGo("seasons")} />
+
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <QuickCard title="Paiements" text={`${formatPrice(stats?.pendingAdvance ?? 0)} restent à encaisser.`} action="Suivre" onClick={() => onGo("payments")} />
+        <QuickCard title="Avis clientes" text={`${stats?.pendingReviews ?? 0} avis attendent une modération.`} action="Modérer" onClick={() => onGo("reviews")} />
+        <QuickCard title="Fidélité" text={`${stats?.loyaltyPoints ?? 0} points en circulation.`} action="Gérer" onClick={() => onGo("loyalty")} />
+        <QuickCard title="Newsletter" text={`${stats?.subscribers ?? 0} abonnée(s) à relancer.`} action="Marketing" onClick={() => onGo("marketing")} />
       </section>
     </div>
+  );
+}
+
+type SeasonRow = {
+  id: string;
+  name: string;
+  emoji: string;
+  banner: string;
+  promoCode: string | null;
+  discountPercent: number;
+  active: boolean;
+  manual: boolean;
+  startMonth: number;
+  startDay: number;
+  endMonth: number;
+  endDay: number;
+  priority: number;
+  theme: string;
+};
+
+function SeasonSummary({ onManage }: { onManage: () => void }) {
+  const [state, setState] = useState<{ active: SeasonRow | null; upcoming: { season: SeasonRow; days: number } | null } | null>(null);
+
+  useEffect(() => {
+    adminFetch<{ snapshot: { active: SeasonRow | null; upcoming: { season: SeasonRow; days: number } | null } }>("/api/admin/seasons")
+      .then((result) => { if (result.data?.snapshot) setState(result.data.snapshot); })
+      .catch(() => setState(null));
+  }, []);
+
+  return (
+    <section className="card-surface p-4 sm:p-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="eyebrow">Saison en cours</p>
+          {state?.active ? (
+            <p className="mt-1 text-lg font-semibold">
+              <span className="mr-1.5">{state.active.emoji}</span>
+              {state.active.name}
+              {state.active.manual && <span className="badge ml-2 bg-amber-100 text-amber-800">forcée</span>}
+              {state.active.promoCode && <span className="badge ml-2 bg-[var(--bg-soft)] font-mono">{state.active.promoCode}</span>}
+            </p>
+          ) : (
+            <p className="mt-1 text-sm text-[var(--muted)]">Aucune saison active — le bandeau automatique est masqué.</p>
+          )}
+          {state?.upcoming && (
+            <p className="mt-1 text-xs text-[var(--muted)]">
+              Prochaine : {state.upcoming.season.emoji} {state.upcoming.season.name} dans {state.upcoming.days} jour(s).
+            </p>
+          )}
+        </div>
+        <button type="button" onClick={onManage} className="btn-secondary !py-2 text-xs">
+          Gérer les saisons
+        </button>
+      </div>
+      {state?.active?.banner && <p className="mt-3 rounded-xl bg-[var(--bg-soft)] px-3 py-2 text-sm text-[var(--muted)]">{state.active.banner}</p>}
+    </section>
   );
 }
 
@@ -1346,9 +1548,10 @@ function CustomersPanel({ data, onChangeRole }: { data: AdminData; onChangeRole:
   );
 }
 
-function MarketingPanel() {
+function MarketingPanel({ data }: { data: AdminData }) {
   const [copied, setCopied] = useState("");
   const promoMessage = `Bonjour ! Découvrez Chez Loulou : ${site.tagline}. Code ${site.promoLaunch.code} pour -${site.promoLaunch.percent}% sur votre première commande. Livraison Abidjan/CI, paiement Mobile Money. ${site.url}`;
+  const emails = data.newsletter.map((subscriber) => subscriber.email).filter(Boolean);
 
   async function copy(text: string, label: string) {
     try {
@@ -1360,17 +1563,68 @@ function MarketingPanel() {
     }
   }
 
+  function exportCsv() {
+    const rows = ["email,source,active,inscription", ...data.newsletter.map((subscriber) =>
+      [subscriber.email, subscriber.source, subscriber.active ? "oui" : "non", subscriber.createdAt].join(",")
+    )];
+    const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `newsletter-chez-loulou-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div className="space-y-4">
       <div>
         <p className="eyebrow">Communication</p>
         <h2 className="title-display text-3xl">Marketing</h2>
-        <p className="mt-1 text-xs text-[var(--muted)]">Outils prêts à partager sur WhatsApp et les réseaux.</p>
+        <p className="mt-1 text-xs text-[var(--muted)]">Newsletter, codes promo et outils prêts à partager sur WhatsApp.</p>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard label="Abonnées" value={String(data.stats.subscribers)} hint="Newsletter active" />
+        <StatCard label="Collectées" value={String(data.newsletter.length)} hint="Depuis l'ouverture" />
+        <StatCard label="Code de bienvenue" value={site.promoLaunch.code} hint={`-${site.promoLaunch.percent}%`} />
+        <StatCard label="Code saisonnier" value={data.orders.length ? "Saisons" : "À activer"} hint="Voir l'onglet Saisons" />
+      </div>
+
+      <div className="card-surface p-4">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h3 className="text-lg font-semibold">Newsletter</h3>
+            <p className="text-xs text-[var(--muted)]">{emails.length} adresse(s) collectée(s) sur le site.</p>
+          </div>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => void copy(emails.join(", "), "emails")} disabled={!emails.length} className="btn-secondary !py-2 text-xs disabled:opacity-50">
+              {copied === "emails" ? "Copié !" : "Copier les emails"}
+            </button>
+            <button type="button" onClick={exportCsv} disabled={!emails.length} className="btn-primary !py-2 text-xs disabled:opacity-50">
+              Export CSV
+            </button>
+          </div>
+        </div>
+        {emails.length === 0 ? (
+          <p className="mt-3 rounded-xl bg-[var(--bg-soft)] px-3 py-3 text-sm text-[var(--muted)]">
+            Aucune inscription pour l&apos;instant. Le formulaire est actif sur la page d&apos;accueil.
+          </p>
+        ) : (
+          <div className="mt-3 max-h-64 divide-y divide-[var(--line)] overflow-y-auto">
+            {data.newsletter.slice(0, 100).map((subscriber) => (
+              <div key={subscriber.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                <span className="truncate">{subscriber.email}</span>
+                <span className="shrink-0 text-xs text-[var(--muted)]">{formatDate(subscriber.createdAt)}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="card-surface p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Code promo actif</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Code promo de bienvenue</p>
           <p className="mt-2 text-3xl font-semibold text-[var(--bordeaux)]">{site.promoLaunch.code}</p>
           <p className="text-sm text-[var(--muted)]">-{site.promoLaunch.percent}% sur la commande</p>
           <button type="button" onClick={() => void copy(site.promoLaunch.code, "promo")} className="btn-secondary mt-3 w-full !py-2 text-xs">
@@ -1576,6 +1830,392 @@ CLOUDFLARE_MODEL=@cf/meta/llama-3.3-70b-instruct-fp8-fast`}
           <li>• En cas d&apos;indisponibilité totale, le site bascule automatiquement sur les réponses locales prévues.</li>
           <li>• Les modèles et clés ne sont jamais exposés dans le navigateur.</li>
         </ul>
+      </div>
+    </div>
+  );
+}
+
+const MONTHS = [
+  "janvier", "février", "mars", "avril", "mai", "juin",
+  "juillet", "août", "septembre", "octobre", "novembre", "décembre",
+];
+
+const SEASON_THEMES: Array<{ value: string; label: string }> = [
+  { value: "default", label: "Classique" },
+  { value: "noel", label: "Noël / Fêtes" },
+  { value: "valentin", label: "Saint-Valentin" },
+  { value: "ete", label: "Été" },
+  { value: "rentree", label: "Rentrée" },
+  { value: "black-friday", label: "Black Friday" },
+  { value: "paques", label: "Pâques" },
+  { value: "ramadan", label: "Ramadan / Aïd" },
+  { value: "soldes", label: "Soldes" },
+  { value: "custom", label: "Personnalisée" },
+];
+
+type SeasonDraft = {
+  id: string;
+  name: string;
+  emoji: string;
+  banner: string;
+  promoCode: string;
+  discountPercent: number;
+  theme: string;
+  startMonth: number;
+  startDay: number;
+  endMonth: number;
+  endDay: number;
+  active: boolean;
+  priority: number;
+  manual: boolean;
+};
+
+function blankSeason(): SeasonDraft {
+  return {
+    id: "",
+    name: "",
+    emoji: "✨",
+    banner: "",
+    promoCode: "",
+    discountPercent: 10,
+    theme: "custom",
+    startMonth: new Date().getMonth() + 1,
+    startDay: new Date().getDate(),
+    endMonth: new Date().getMonth() + 1,
+    endDay: Math.min(28, new Date().getDate() + 7),
+    active: true,
+    priority: 10,
+    manual: false,
+  };
+}
+
+function seasonPeriodLabel(season: SeasonRow): string {
+  return `${season.startDay} ${MONTHS[season.startMonth - 1]} → ${season.endDay} ${MONTHS[season.endMonth - 1]}`;
+}
+
+function SeasonsPanel({ onToast, onError }: { onToast: (message: string) => void; onError: (message: string) => void }) {
+  const [seasons, setSeasons] = useState<SeasonRow[]>([]);
+  const [snapshot, setSnapshot] = useState<{ active: SeasonRow | null; upcoming: { season: SeasonRow; days: number } | null } | null>(null);
+  const [draft, setDraft] = useState<SeasonDraft>(blankSeason);
+  const [showForm, setShowForm] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const result = await adminFetch<{ seasons: SeasonRow[]; snapshot: { active: SeasonRow | null; upcoming: { season: SeasonRow; days: number } | null } }>("/api/admin/seasons");
+    if (result.error) {
+      onError(result.error);
+    } else if (result.data) {
+      setSeasons(result.data.seasons || []);
+      setSnapshot(result.data.snapshot || null);
+    }
+    setLoading(false);
+  }, [onError]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void load(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [load]);
+
+  function edit(season: SeasonRow) {
+    setDraft({
+      id: season.id,
+      name: season.name,
+      emoji: season.emoji,
+      banner: season.banner,
+      promoCode: season.promoCode || "",
+      discountPercent: season.discountPercent,
+      theme: season.theme,
+      startMonth: season.startMonth,
+      startDay: season.startDay,
+      endMonth: season.endMonth,
+      endDay: season.endDay,
+      active: season.active,
+      priority: season.priority,
+      manual: season.manual,
+    });
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function save() {
+    if (!draft.name.trim()) {
+      onError("Le nom de la saison est obligatoire.");
+      return;
+    }
+    setSaving(true);
+    const result = await adminFetch<{ seasons: SeasonRow[] }>("/api/admin/seasons", {
+      method: "POST",
+      body: JSON.stringify(draft),
+    });
+    setSaving(false);
+    if (result.error) {
+      onError(result.error);
+      return;
+    }
+    if (result.data?.seasons) setSeasons(result.data.seasons);
+    setShowForm(false);
+    setDraft(blankSeason());
+    onToast(draft.id ? "Saison mise à jour." : "Saison créée.");
+    void load();
+  }
+
+  async function toggle(season: SeasonRow, patch: { active?: boolean; manual?: boolean }) {
+    const result = await adminFetch<{ seasons: SeasonRow[] }>("/api/admin/seasons", {
+      method: "PATCH",
+      body: JSON.stringify({ id: season.id, ...patch }),
+    });
+    if (result.error) {
+      onError(result.error);
+      return;
+    }
+    if (result.data?.seasons) setSeasons(result.data.seasons);
+    onToast(patch.manual ? "Saison forcée manuellement." : "Saison mise à jour.");
+    void load();
+  }
+
+  async function remove(season: SeasonRow) {
+    if (!window.confirm(`Supprimer définitivement la saison « ${season.name} » ?`)) return;
+    const result = await adminFetch<{ seasons: SeasonRow[] }>(`/api/admin/seasons?id=${encodeURIComponent(season.id)}`, {
+      method: "DELETE",
+    });
+    if (result.error) {
+      onError(result.error);
+      return;
+    }
+    if (result.data?.seasons) setSeasons(result.data.seasons);
+    onToast("Saison supprimée.");
+    void load();
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="eyebrow">Calendrier commercial</p>
+          <h2 className="title-display text-3xl">Saisons</h2>
+          <p className="mt-1 text-xs text-[var(--muted)]">Le bandeau de la boutique s&apos;adapte automatiquement au calendrier. Vous pouvez aussi forcer une saison manuellement.</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => { setDraft(blankSeason()); setShowForm((value) => !value); }}
+          className="btn-primary w-full sm:w-auto"
+        >
+          {showForm ? "Fermer le formulaire" : "+ Nouvelle saison"}
+        </button>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="card-surface p-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Saison active</p>
+          {snapshot?.active ? (
+            <p className="mt-2 text-lg font-semibold">
+              <span className="mr-1.5">{snapshot.active.emoji}</span>
+              {snapshot.active.name}
+              {snapshot.active.manual && <span className="badge ml-2 bg-amber-100 text-amber-800">forcée</span>}
+            </p>
+          ) : (
+            <p className="mt-2 text-sm text-[var(--muted)]">Aucune saison active.</p>
+          )}
+          {snapshot?.active?.promoCode && <p className="mt-1 text-xs text-[var(--muted)]">Code : {snapshot.active.promoCode} • -{snapshot.active.discountPercent}%</p>}
+        </div>
+        <div className="card-surface p-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Prochaine saison</p>
+          {snapshot?.upcoming ? (
+            <p className="mt-2 text-sm">
+              <span className="mr-1.5">{snapshot.upcoming.season.emoji}</span>
+              <strong>{snapshot.upcoming.season.name}</strong> dans {snapshot.upcoming.days} jour(s)
+            </p>
+          ) : (
+            <p className="mt-2 text-sm text-[var(--muted)]">Aucune saison à venir programmée.</p>
+          )}
+        </div>
+      </div>
+
+      {showForm && (
+        <div className="card-surface space-y-3 p-4 sm:p-5">
+          <h3 className="text-lg font-semibold">{draft.id ? "Modifier la saison" : "Créer une saison"}</h3>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Nom">
+              <input className="input" value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="Ex : Fête des pères" />
+            </Field>
+            <Field label="Emoji">
+              <input className="input" value={draft.emoji} onChange={(event) => setDraft({ ...draft, emoji: event.target.value })} maxLength={8} />
+            </Field>
+          </div>
+          <Field label="Texte du bandeau">
+            <textarea className="input min-h-[80px]" value={draft.banner} onChange={(event) => setDraft({ ...draft, banner: event.target.value })} placeholder="Ex : Offrez-lui une tenue élégante pour la fête des pères." />
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="Code promo">
+              <input className="input" value={draft.promoCode} onChange={(event) => setDraft({ ...draft, promoCode: event.target.value.toUpperCase() })} placeholder="PAPAS10" />
+            </Field>
+            <Field label="Réduction (%)">
+              <input type="number" min={0} max={90} className="input" value={draft.discountPercent} onChange={(event) => setDraft({ ...draft, discountPercent: Number(event.target.value) })} />
+            </Field>
+            <Field label="Thème visuel">
+              <select className="input" value={draft.theme} onChange={(event) => setDraft({ ...draft, theme: event.target.value })}>
+                {SEASON_THEMES.map((theme) => <option key={theme.value} value={theme.value}>{theme.label}</option>)}
+              </select>
+            </Field>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-4">
+            <Field label="Début (mois)">
+              <select className="input" value={draft.startMonth} onChange={(event) => setDraft({ ...draft, startMonth: Number(event.target.value) })}>
+                {MONTHS.map((month, index) => <option key={month} value={index + 1}>{month}</option>)}
+              </select>
+            </Field>
+            <Field label="Début (jour)">
+              <input type="number" min={1} max={31} className="input" value={draft.startDay} onChange={(event) => setDraft({ ...draft, startDay: Number(event.target.value) })} />
+            </Field>
+            <Field label="Fin (mois)">
+              <select className="input" value={draft.endMonth} onChange={(event) => setDraft({ ...draft, endMonth: Number(event.target.value) })}>
+                {MONTHS.map((month, index) => <option key={month} value={index + 1}>{month}</option>)}
+              </select>
+            </Field>
+            <Field label="Fin (jour)">
+              <input type="number" min={1} max={31} className="input" value={draft.endDay} onChange={(event) => setDraft({ ...draft, endDay: Number(event.target.value) })} />
+            </Field>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="Priorité">
+              <input type="number" min={0} max={1000} className="input" value={draft.priority} onChange={(event) => setDraft({ ...draft, priority: Number(event.target.value) })} />
+            </Field>
+            <label className="flex items-center gap-2 self-end rounded-xl border border-[var(--line)] px-3 py-2 text-sm">
+              <input type="checkbox" checked={draft.active} onChange={(event) => setDraft({ ...draft, active: event.target.checked })} />
+              Saison activée
+            </label>
+            <label className="flex items-center gap-2 self-end rounded-xl border border-[var(--line)] px-3 py-2 text-sm">
+              <input type="checkbox" checked={draft.manual} onChange={(event) => setDraft({ ...draft, manual: event.target.checked })} />
+              Forcer dès maintenant
+            </label>
+          </div>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => void save()} disabled={saving} className="btn-primary flex-1 disabled:opacity-60">
+              {saving ? "Enregistrement…" : draft.id ? "Enregistrer les modifications" : "Créer la saison"}
+            </button>
+            <button type="button" onClick={() => { setShowForm(false); setDraft(blankSeason()); }} className="btn-secondary">Annuler</button>
+          </div>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="card-surface p-8 text-center text-sm text-[var(--muted)]">Chargement des saisons…</div>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {seasons.map((season) => (
+            <article key={season.id} className={`card-surface p-4 ${season.manual ? "ring-2 ring-amber-300" : ""}`}>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold"><span className="mr-1.5">{season.emoji}</span>{season.name}</p>
+                  <p className="text-xs text-[var(--muted)]">{seasonPeriodLabel(season)} • priorité {season.priority}</p>
+                </div>
+                <span className={`badge ${season.active ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>
+                  {season.active ? "Active" : "Inactive"}
+                </span>
+              </div>
+              <p className="mt-2 line-clamp-3 text-xs leading-5 text-[var(--muted)]">{season.banner || "Aucun texte de bandeau."}</p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {season.promoCode && <span className="badge bg-[var(--bg-soft)] font-mono">{season.promoCode}</span>}
+                <span className="badge bg-[var(--bg-soft)]">-{season.discountPercent}%</span>
+                {season.manual && <span className="badge bg-amber-100 text-amber-800">Forcée</span>}
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-1.5">
+                <button type="button" onClick={() => edit(season)} className="rounded-lg bg-[var(--bordeaux)] px-2 py-2 text-xs font-semibold text-white">Modifier</button>
+                <button type="button" onClick={() => void toggle(season, { active: !season.active })} className="rounded-lg border border-[var(--line)] px-2 py-2 text-xs font-semibold">
+                  {season.active ? "Désactiver" : "Activer"}
+                </button>
+                <button type="button" onClick={() => void toggle(season, { manual: !season.manual })} className="rounded-lg border border-[var(--line)] px-2 py-2 text-xs font-semibold">
+                  {season.manual ? "Retirer le forçage" : "Forcer"}
+                </button>
+                <button type="button" onClick={() => void remove(season)} className="rounded-lg border border-red-200 px-2 py-2 text-xs font-semibold text-red-700">
+                  Supprimer
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SettingsPanel({ data, user, source }: { data: AdminData; user: AdminUser; source: string }) {
+  const [resetState, setResetState] = useState("");
+  const [resetting, setResetting] = useState(false);
+
+  async function resetPassword() {
+    if (!supabase) {
+      setResetState("Supabase n'est pas configuré.");
+      return;
+    }
+    setResetting(true);
+    setResetState("");
+    const origin = typeof window !== "undefined" ? window.location.origin : site.url;
+    const { error } = await supabase.auth.resetPasswordForEmail(user.email, {
+      redirectTo: `${origin}/compte?reset=1`,
+    });
+    setResetting(false);
+    setResetState(error ? error.message : "Un email de réinitialisation vient d'être envoyé.");
+  }
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <p className="eyebrow">Configuration</p>
+        <h2 className="title-display text-3xl">Paramètres</h2>
+        <p className="mt-1 text-xs text-[var(--muted)]">Compte administrateur, catalogue et informations de la boutique.</p>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="card-surface p-4">
+          <h3 className="text-lg font-semibold">Compte administrateur</h3>
+          <p className="mt-2 text-sm">{user.name}</p>
+          <p className="text-xs text-[var(--muted)]">{user.email}</p>
+          <button type="button" onClick={() => void resetPassword()} disabled={resetting} className="btn-secondary mt-3 w-full !py-2 text-xs disabled:opacity-60">
+            {resetting ? "Envoi…" : "Recevoir un lien de réinitialisation"}
+          </button>
+          {resetState && <p className="mt-2 text-xs text-[var(--muted)]">{resetState}</p>}
+        </div>
+        <div className="card-surface p-4">
+          <h3 className="text-lg font-semibold">Catalogue</h3>
+          <p className="mt-2 text-sm">Source active : <strong>{source === "medusa" ? "Medusa" : source}</strong></p>
+          <p className="mt-1 text-xs text-[var(--muted)]">Medusa reste la source prioritaire. Les produits, prix et stocks y sont gérés.</p>
+          <Link href="/admin/produits" className="btn-secondary mt-3 block w-full !py-2 text-center text-xs">Gérer les produits</Link>
+        </div>
+      </div>
+
+      <div className="card-surface p-4">
+        <h3 className="text-lg font-semibold">Boutique</h3>
+        <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+          <div className="rounded-xl bg-[var(--bg-soft)] px-3 py-2"><span className="text-[var(--muted)]">Nom :</span> {site.name}</div>
+          <div className="rounded-xl bg-[var(--bg-soft)] px-3 py-2"><span className="text-[var(--muted)]">Slogan :</span> {site.tagline}</div>
+          <div className="rounded-xl bg-[var(--bg-soft)] px-3 py-2"><span className="text-[var(--muted)]">WhatsApp :</span> {site.whatsapp} / {site.whatsapp2}</div>
+          <div className="rounded-xl bg-[var(--bg-soft)] px-3 py-2"><span className="text-[var(--muted)]">Emails :</span> {site.email} / {site.email2}</div>
+          <div className="rounded-xl bg-[var(--bg-soft)] px-3 py-2"><span className="text-[var(--muted)]">Adresse :</span> {site.address}, {site.city}</div>
+          <div className="rounded-xl bg-[var(--bg-soft)] px-3 py-2"><span className="text-[var(--muted)]">Horaires :</span> {site.hours}</div>
+        </div>
+      </div>
+
+      <div className="card-surface p-4">
+        <h3 className="text-lg font-semibold">Règles commerciales</h3>
+        <div className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
+          <p>Avance à la commande : <strong>{site.advancePaymentPercent}%</strong></p>
+          <p>Livraison offerte dès : <strong>{formatPrice(site.freeShippingFrom)}</strong></p>
+          <p>Points fidélité : <strong>{site.loyaltyPointsPerThousand} pt / 1 000 FCFA</strong></p>
+          <p>Récompenses : <strong>{site.loyaltyRewards.map((reward) => `${reward.points} pts = ${formatPrice(reward.amount)}`).join(" • ")}</strong></p>
+        </div>
+      </div>
+
+      <div className="card-surface p-4">
+        <h3 className="text-lg font-semibold">Activité</h3>
+        <div className="mt-2 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+          <p><strong>{data.stats.ordersCount}</strong> commandes</p>
+          <p><strong>{data.stats.customers}</strong> clientes</p>
+          <p><strong>{data.stats.subscribers}</strong> abonnées</p>
+          <p><strong>{data.stats.approvedReviews}</strong> avis publiés</p>
+        </div>
       </div>
     </div>
   );

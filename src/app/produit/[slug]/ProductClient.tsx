@@ -61,8 +61,9 @@ export default function ProductClient() {
     setSavingReview(true);
     setReviewMsg("");
     const { error } = await supabase.from("reviews").insert({
-      id: `rev-${Date.now()}`,
+      id: `rev-${crypto.randomUUID()}`,
       product_id: product.id,
+      product_name: product.name,
       user_id: user.id,
       customer_name: user.name,
       rating,

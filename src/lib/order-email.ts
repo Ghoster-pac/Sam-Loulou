@@ -1,8 +1,7 @@
-import { NextResponse } from "next/server";
 import { formatPrice } from "@/data/catalog";
 import { site } from "@/lib/site";
 
-type OrderItem = {
+export type OrderEmailItem = {
   name?: string;
   price?: number;
   qty?: number;
@@ -10,7 +9,7 @@ type OrderItem = {
   color?: string;
 };
 
-type OrderEmailPayload = {
+export type OrderEmailPayload = {
   id?: string;
   customerName?: string;
   customerEmail?: string;
@@ -18,12 +17,13 @@ type OrderEmailPayload = {
   city?: string;
   commune?: string;
   address?: string;
+  subtotal?: number;
   total?: number;
   advance?: number;
   remaining?: number;
   payment?: string;
   promoCode?: string;
-  items?: OrderItem[];
+  items?: OrderEmailItem[];
 };
 
 function esc(value: unknown): string {
@@ -90,27 +90,24 @@ function buildText(order: OrderEmailPayload): string {
   ].filter(Boolean).join("\n");
 }
 
-export async function POST(request: Request) {
-  const order = await request.json().catch(() => null) as OrderEmailPayload | null;
-
-  if (!order?.id || !order?.customerEmail) {
-    return NextResponse.json({ error: "Champs manquants" }, { status: 400 });
-  }
-
+/**
+ * Envoie la confirmation à la cliente et la copie à la boutique.
+ * Ne bloque jamais la commande : les erreurs sont seulement comptées.
+ */
+export async function sendOrderEmails(
+  order: OrderEmailPayload
+): Promise<{ sent: number; failed: number; skipped?: boolean }> {
   const apiKey = process.env.BREVO_API_KEY;
-  if (!apiKey) return NextResponse.json({ skipped: true }, { status: 200 });
+  if (!apiKey || !order.customerEmail) return { sent: 0, failed: 0, skipped: true };
 
   const sender = parseSender(process.env.EMAIL_FROM);
   const htmlContent = buildHtml(order);
   const textContent = buildText(order);
 
   const sendEmail = async (email: string, name: string, subject: string) => {
-    const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+    const response = await fetch("https://api.brevo.com/v3/smtp/email", {
       method: "POST",
-      headers: {
-        "api-key": apiKey,
-        "Content-Type": "application/json",
-      },
+      headers: { "api-key": apiKey, "Content-Type": "application/json" },
       body: JSON.stringify({
         sender,
         to: [{ email, name }],
@@ -120,7 +117,7 @@ export async function POST(request: Request) {
       }),
       signal: AbortSignal.timeout(20000),
     });
-    if (!res.ok) throw new Error(await res.text());
+    if (!response.ok) throw new Error(await response.text());
     return true;
   };
 
@@ -129,8 +126,8 @@ export async function POST(request: Request) {
     sendEmail(site.email2 || site.email, `Admin ${site.name}`, `Nouvelle commande ${order.id} — ${site.name}`),
   ]);
 
-  return NextResponse.json({
+  return {
     sent: results.filter(r => r.status === "fulfilled").length,
     failed: results.filter(r => r.status === "rejected").length,
-  });
+  };
 }
