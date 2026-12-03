@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { seasonThemeClass } from "@/lib/season-themes";
 
 type Season = {
   id: string;
@@ -15,18 +16,6 @@ type Season = {
 type SeasonPayload = {
   active: Season | null;
   upcoming: { season: Season; days: number } | null;
-};
-
-const THEMES: Record<string, string> = {
-  noel: "bg-[linear-gradient(120deg,#7a1f3d,#b23a48,#c9a227)]",
-  valentin: "bg-[linear-gradient(120deg,#8e1f46,#d4547a,#f2b8c6)]",
-  ete: "bg-[linear-gradient(120deg,#b8741a,#e0a63c,#f3d9a4)] text-[#3b2a10]",
-  rentree: "bg-[linear-gradient(120deg,#334b6b,#5d7fa6,#a9c1d9)]",
-  "black-friday": "bg-[linear-gradient(120deg,#1c1a1a,#3a3333,#5a4c4c)]",
-  paques: "bg-[linear-gradient(120deg,#4f7a55,#8db08f,#d9e6c9)] text-[#23331f]",
-  ramadan: "bg-[linear-gradient(120deg,#1f4d4a,#2f7a72,#d4b46a)]",
-  soldes: "bg-[linear-gradient(120deg,#8c2d2d,#c4563d,#e8b48c)] text-[#3a1d12]",
-  default: "bg-[var(--bordeaux)]",
 };
 
 export function SeasonBanner() {
@@ -57,7 +46,7 @@ export function SeasonBanner() {
   const season = current || upcoming?.season;
   if (!season) return null;
 
-  const themeClass = THEMES[season.theme] || THEMES.default;
+  const themeClass = seasonThemeClass(season.theme);
   const isUpcoming = !current && Boolean(upcoming);
 
   function close() {

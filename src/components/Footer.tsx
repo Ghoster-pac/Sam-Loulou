@@ -1,8 +1,10 @@
 "use client";
 import Link from "next/link";
 import { site } from "@/lib/site";
+import { useAdmin } from "@/lib/admin";
 
 export function Footer() {
+  const { isAdmin, loading } = useAdmin();
   const wa = `https://wa.me/225${site.whatsapp.replace(/^0/, "")}`;
   return (
     <footer className="bg-[#2b211d] text-[#f5ece6] mt-16">
@@ -26,6 +28,9 @@ export function Footer() {
           <div className="space-y-2 text-sm text-[#d8cbc4]">
             <Link href="/compte" className="block hover:text-white">Mon compte</Link>
             <Link href="/faq" className="block hover:text-white">FAQ</Link>
+            <Link href="/guide-des-tailles" className="block hover:text-white">Guide des tailles</Link>
+            <Link href="/a-propos" className="block hover:text-white">La maison</Link>
+            <Link href="/contact" className="block hover:text-white">Contact</Link>
             <Link href="/politiques/cgv" className="block hover:text-white">CGV</Link>
             <Link href="/politiques/confidentialite" className="block hover:text-white">Confidentialité</Link>
             <Link href="/politiques/retours" className="block hover:text-white">Retours & remboursements</Link>
@@ -44,8 +49,12 @@ export function Footer() {
       </div>
       <div className="border-t border-[#4a3d38] py-5 text-center text-xs text-[#c9bbb4] px-4">
         © 2026 {site.legalName}. Tous droits réservés. • <Link href="/politiques/cgv" className="hover:text-white">CGV</Link> • <Link href="/politiques/confidentialite" className="hover:text-white">Confidentialité</Link> • <Link href="/politiques/retours" className="hover:text-white">Retours</Link>
-        <span className="mx-2 text-[#6b5b53]">•</span>
-        <Link href="/admin" className="text-[#a8978f] hover:text-white">Espace administration</Link>
+        {!loading && isAdmin && (
+          <>
+            <span className="mx-2 text-[#6b5b53]">•</span>
+            <Link href="/admin" className="text-[#a8978f] hover:text-white">Espace administration</Link>
+          </>
+        )}
       </div>
     </footer>
   );

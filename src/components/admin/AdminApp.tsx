@@ -8,6 +8,15 @@ import { formatPrice } from "@/data/catalog";
 import { useAdmin, adminFetch, type AdminUser } from "@/lib/admin";
 import { useProducts } from "@/context/ProductsContext";
 import { deliveryZones, loyaltyTier, site } from "@/lib/site";
+import {
+  ISLAMIC_MONTHS,
+  SEASON_RULE_OPTIONS,
+  SEASON_THEME_OPTIONS,
+  WEEKDAY_OPTIONS,
+  seasonPeriod,
+  type Season,
+  type SeasonRuleType,
+} from "@/lib/seasons";
 import { supabase } from "@/lib/supabase";
 import { ProductEditor } from "./ProductEditor";
 
@@ -123,6 +132,9 @@ type AdminData = {
   newsletter: AdminNewsletter[];
   series: Array<{ date: string; orders: number; revenue: number }>;
   topProducts: Array<{ name: string; qty: number; revenue: number }>;
+  topPages: Array<{ path: string; count: number }>;
+  promos?: Array<{ code: string; percent: number; name: string; kind: string; emoji?: string }>;
+  activeSeason?: { name: string; emoji: string; banner: string; promoCode: string | null; discountPercent: number } | null;
   stats: {
     ordersCount: number;
     revenue: number;
@@ -137,6 +149,8 @@ type AdminData = {
     customers: number;
     loyaltyPoints: number;
     subscribers: number;
+    visits7: number;
+    visits30: number;
   };
 };
 
@@ -811,7 +825,7 @@ function Overview({
         <StatCard label="Produits actifs" value={String(productStats.total)} hint={`${productStats.lowStock} en stock faible`} />
         <StatCard label="Clientes" value={String(stats?.customers ?? 0)} hint={`${stats?.subscribers ?? 0} abonnée(s) newsletter`} />
         <StatCard label="Avis publiés" value={String(stats?.approvedReviews ?? 0)} hint={`${stats?.pendingReviews ?? 0} en attente`} />
-        <StatCard label="Points fidélité" value={String(stats?.loyaltyPoints ?? 0)} hint="En circulation" />
+        <StatCard label="Visites 7 jours" value={String(stats?.visits7 ?? 0)} hint={`${stats?.visits30 ?? 0} sur 30 jours`} />
       </section>
 
       {alerts.length > 0 && (
@@ -868,7 +882,7 @@ function Overview({
         </div>
       </section>
 
-      <section className="grid gap-4 lg:grid-cols-2">
+      <section className="grid gap-4 lg:grid-cols-3">
         <div className="card-surface p-4 sm:p-5">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-lg font-semibold">Dernières commandes</h3>
@@ -919,6 +933,27 @@ function Overview({
             </div>
           )}
         </div>
+
+        <div className="card-surface p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-lg font-semibold">Pages les plus vues</h3>
+            <span className="badge bg-[var(--bg-soft)] text-[var(--muted)]">30 j</span>
+          </div>
+          {data.topPages.length === 0 ? (
+            <p className="mt-4 text-sm text-[var(--muted)]">
+              Les statistiques de visites apparaîtront dès les premières consultations du site.
+            </p>
+          ) : (
+            <div className="mt-3 divide-y divide-[var(--line)]">
+              {data.topPages.map((page) => (
+                <div key={page.path} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                  <span className="truncate font-mono text-xs">{page.path === "/" ? "Accueil" : page.path}</span>
+                  <span className="shrink-0 text-xs text-[var(--muted)]">{page.count} vue(s)</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </section>
 
       <SeasonSummary onManage={() => onGo("seasons")} />
@@ -933,22 +968,7 @@ function Overview({
   );
 }
 
-type SeasonRow = {
-  id: string;
-  name: string;
-  emoji: string;
-  banner: string;
-  promoCode: string | null;
-  discountPercent: number;
-  active: boolean;
-  manual: boolean;
-  startMonth: number;
-  startDay: number;
-  endMonth: number;
-  endDay: number;
-  priority: number;
-  theme: string;
-};
+type SeasonRow = Season;
 
 function SeasonSummary({ onManage }: { onManage: () => void }) {
   const [state, setState] = useState<{ active: SeasonRow | null; upcoming: { season: SeasonRow; days: number } | null } | null>(null);
@@ -1550,7 +1570,11 @@ function CustomersPanel({ data, onChangeRole }: { data: AdminData; onChangeRole:
 
 function MarketingPanel({ data }: { data: AdminData }) {
   const [copied, setCopied] = useState("");
-  const promoMessage = `Bonjour ! Découvrez Chez Loulou : ${site.tagline}. Code ${site.promoLaunch.code} pour -${site.promoLaunch.percent}% sur votre première commande. Livraison Abidjan/CI, paiement Mobile Money. ${site.url}`;
+  const promos = data.promos?.length
+    ? data.promos
+    : [{ code: site.promoLaunch.code, percent: site.promoLaunch.percent, name: "Offre de bienvenue", kind: "launch", emoji: "🎁" }];
+  const promoCodes = promos.map((promo) => `${promo.code} (-${promo.percent}%)`).join(" • ");
+  const promoMessage = `Bonjour ! Découvrez Chez Loulou : ${site.tagline}. Codes actifs : ${promoCodes}. Livraison Abidjan/CI, paiement Mobile Money. ${site.url}`;
   const emails = data.newsletter.map((subscriber) => subscriber.email).filter(Boolean);
 
   async function copy(text: string, label: string) {
@@ -1588,7 +1612,7 @@ function MarketingPanel({ data }: { data: AdminData }) {
         <StatCard label="Abonnées" value={String(data.stats.subscribers)} hint="Newsletter active" />
         <StatCard label="Collectées" value={String(data.newsletter.length)} hint="Depuis l'ouverture" />
         <StatCard label="Code de bienvenue" value={site.promoLaunch.code} hint={`-${site.promoLaunch.percent}%`} />
-        <StatCard label="Code saisonnier" value={data.orders.length ? "Saisons" : "À activer"} hint="Voir l'onglet Saisons" />
+        <StatCard label="Code saisonnier" value={data.activeSeason?.promoCode || "Aucun"} hint={data.activeSeason ? `${data.activeSeason.emoji} ${data.activeSeason.name}` : "Voir l'onglet Saisons"} />
       </div>
 
       <div className="card-surface p-4">
@@ -1624,15 +1648,23 @@ function MarketingPanel({ data }: { data: AdminData }) {
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="card-surface p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Code promo de bienvenue</p>
-          <p className="mt-2 text-3xl font-semibold text-[var(--bordeaux)]">{site.promoLaunch.code}</p>
-          <p className="text-sm text-[var(--muted)]">-{site.promoLaunch.percent}% sur la commande</p>
-          <button type="button" onClick={() => void copy(site.promoLaunch.code, "promo")} className="btn-secondary mt-3 w-full !py-2 text-xs">
-            {copied === "promo" ? "Copié !" : "Copier le code"}
-          </button>
+          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Codes actifs</p>
+          <div className="mt-2 space-y-1.5">
+            {promos.slice(0, 6).map((promo) => (
+              <button
+                key={promo.code}
+                type="button"
+                onClick={() => void copy(promo.code, `promo:${promo.code}`)}
+                className="flex w-full items-center justify-between gap-2 rounded-xl bg-[var(--bg-soft)] px-3 py-2 text-left text-sm hover:bg-[var(--line)]"
+              >
+                <span className="font-mono font-semibold text-[var(--bordeaux)]">{promo.code}</span>
+                <span className="text-xs text-[var(--muted)]">{copied === `promo:${promo.code}` ? "Copié !" : `-${promo.percent}%`}</span>
+              </button>
+            ))}
+          </div>
         </div>
         <div className="card-surface p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Message de lancement</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Message prêt à partager</p>
           <p className="mt-2 line-clamp-4 text-sm leading-6 text-[var(--muted)]">{promoMessage}</p>
           <div className="mt-3 grid grid-cols-2 gap-2">
             <button type="button" onClick={() => void copy(promoMessage, "message")} className="btn-secondary !py-2 text-xs">
@@ -1840,19 +1872,6 @@ const MONTHS = [
   "juillet", "août", "septembre", "octobre", "novembre", "décembre",
 ];
 
-const SEASON_THEMES: Array<{ value: string; label: string }> = [
-  { value: "default", label: "Classique" },
-  { value: "noel", label: "Noël / Fêtes" },
-  { value: "valentin", label: "Saint-Valentin" },
-  { value: "ete", label: "Été" },
-  { value: "rentree", label: "Rentrée" },
-  { value: "black-friday", label: "Black Friday" },
-  { value: "paques", label: "Pâques" },
-  { value: "ramadan", label: "Ramadan / Aïd" },
-  { value: "soldes", label: "Soldes" },
-  { value: "custom", label: "Personnalisée" },
-];
-
 type SeasonDraft = {
   id: string;
   name: string;
@@ -1861,16 +1880,41 @@ type SeasonDraft = {
   promoCode: string;
   discountPercent: number;
   theme: string;
+  kind: "season" | "event";
+  startRule: SeasonRuleType;
   startMonth: number;
   startDay: number;
+  startWeekday: number;
+  startNth: number;
+  startOffset: number;
+  startIslamicMonth: number;
+  startIslamicDay: number;
+  endRule: SeasonRuleType;
   endMonth: number;
   endDay: number;
+  endWeekday: number;
+  endNth: number;
+  endOffset: number;
+  endIslamicMonth: number;
+  endIslamicDay: number;
   active: boolean;
   priority: number;
   manual: boolean;
 };
 
+type RuleValue = {
+  rule: SeasonRuleType;
+  month: number;
+  day: number;
+  weekday: number;
+  nth: number;
+  offset: number;
+  islamicMonth: number;
+  islamicDay: number;
+};
+
 function blankSeason(): SeasonDraft {
+  const today = new Date();
   return {
     id: "",
     name: "",
@@ -1879,10 +1923,23 @@ function blankSeason(): SeasonDraft {
     promoCode: "",
     discountPercent: 10,
     theme: "custom",
-    startMonth: new Date().getMonth() + 1,
-    startDay: new Date().getDate(),
-    endMonth: new Date().getMonth() + 1,
-    endDay: Math.min(28, new Date().getDate() + 7),
+    kind: "season",
+    startRule: "fixed",
+    startMonth: today.getMonth() + 1,
+    startDay: today.getDate(),
+    startWeekday: 0,
+    startNth: 1,
+    startOffset: 0,
+    startIslamicMonth: 9,
+    startIslamicDay: 1,
+    endRule: "fixed",
+    endMonth: today.getMonth() + 1,
+    endDay: Math.min(28, today.getDate() + 7),
+    endWeekday: 0,
+    endNth: 1,
+    endOffset: 0,
+    endIslamicMonth: 9,
+    endIslamicDay: 30,
     active: true,
     priority: 10,
     manual: false,
@@ -1890,7 +1947,104 @@ function blankSeason(): SeasonDraft {
 }
 
 function seasonPeriodLabel(season: SeasonRow): string {
-  return `${season.startDay} ${MONTHS[season.startMonth - 1]} → ${season.endDay} ${MONTHS[season.endMonth - 1]}`;
+  return seasonPeriod(season);
+}
+
+function RuleEditor({
+  title,
+  value,
+  onChange,
+}: {
+  title: string;
+  value: RuleValue;
+  onChange: (value: RuleValue) => void;
+}) {
+  const set = (patch: Partial<RuleValue>) => onChange({ ...value, ...patch });
+
+  return (
+    <div className="rounded-2xl border border-[var(--line)] p-3">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <p className="text-sm font-semibold">{title}</p>
+        <select
+          className="input !w-auto !py-1.5 text-xs"
+          value={value.rule}
+          onChange={(event) => set({ rule: event.target.value as SeasonRuleType })}
+        >
+          {SEASON_RULE_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      </div>
+
+      {value.rule === "fixed" && (
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Mois">
+            <select className="input" value={value.month} onChange={(event) => set({ month: Number(event.target.value) })}>
+              {MONTHS.map((month, index) => <option key={month} value={index + 1}>{month}</option>)}
+            </select>
+          </Field>
+          <Field label="Jour">
+            <input type="number" min={1} max={31} className="input" value={value.day} onChange={(event) => set({ day: Number(event.target.value) })} />
+          </Field>
+        </div>
+      )}
+
+      {(value.rule === "nth-weekday" || value.rule === "last-weekday") && (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <Field label="Mois">
+            <select className="input" value={value.month} onChange={(event) => set({ month: Number(event.target.value) })}>
+              {MONTHS.map((month, index) => <option key={month} value={index + 1}>{month}</option>)}
+            </select>
+          </Field>
+          <Field label="Jour de la semaine">
+            <select className="input" value={value.weekday} onChange={(event) => set({ weekday: Number(event.target.value) })}>
+              {WEEKDAY_OPTIONS.map((day) => <option key={day.value} value={day.value}>{day.label}</option>)}
+            </select>
+          </Field>
+          <Field label="Rang">
+            <select
+              className="input"
+              value={value.rule === "last-weekday" ? -1 : value.nth}
+              onChange={(event) => set({ nth: Number(event.target.value), rule: Number(event.target.value) === -1 ? "last-weekday" : "nth-weekday" })}
+            >
+              <option value={1}>1er</option>
+              <option value={2}>2e</option>
+              <option value={3}>3e</option>
+              <option value={4}>4e</option>
+              <option value={5}>5e</option>
+              <option value={-1}>Dernier</option>
+            </select>
+          </Field>
+          <Field label="Décalage (jours)">
+            <input type="number" min={-120} max={120} className="input" value={value.offset} onChange={(event) => set({ offset: Number(event.target.value) })} />
+          </Field>
+        </div>
+      )}
+
+      {value.rule === "easter" && (
+        <Field label="Décalage par rapport à Pâques (jours)">
+          <input type="number" min={-120} max={120} className="input" value={value.offset} onChange={(event) => set({ offset: Number(event.target.value) })} />
+          <p className="mt-1 text-[11px] text-[var(--muted)]">Exemple : Vendredi saint = -2, Ascension = +39, Pentecôte = +49.</p>
+        </Field>
+      )}
+
+      {value.rule === "islamic" && (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <Field label="Mois lunaire">
+            <select className="input" value={value.islamicMonth} onChange={(event) => set({ islamicMonth: Number(event.target.value) })}>
+              {ISLAMIC_MONTHS.map((month, index) => <option key={month} value={index + 1}>{index + 1}. {month}</option>)}
+            </select>
+          </Field>
+          <Field label="Jour">
+            <input type="number" min={1} max={30} className="input" value={value.islamicDay} onChange={(event) => set({ islamicDay: Number(event.target.value) })} />
+          </Field>
+          <Field label="Décalage (jours)">
+            <input type="number" min={-120} max={120} className="input" value={value.offset} onChange={(event) => set({ offset: Number(event.target.value) })} />
+          </Field>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function SeasonsPanel({ onToast, onError }: { onToast: (message: string) => void; onError: (message: string) => void }) {
@@ -1927,10 +2081,23 @@ function SeasonsPanel({ onToast, onError }: { onToast: (message: string) => void
       promoCode: season.promoCode || "",
       discountPercent: season.discountPercent,
       theme: season.theme,
+      kind: season.kind,
+      startRule: season.startRule,
       startMonth: season.startMonth,
       startDay: season.startDay,
+      startWeekday: season.startWeekday,
+      startNth: season.startNth,
+      startOffset: season.startOffset,
+      startIslamicMonth: season.startIslamicMonth,
+      startIslamicDay: season.startIslamicDay,
+      endRule: season.endRule,
       endMonth: season.endMonth,
       endDay: season.endDay,
+      endWeekday: season.endWeekday,
+      endNth: season.endNth,
+      endOffset: season.endOffset,
+      endIslamicMonth: season.endIslamicMonth,
+      endIslamicDay: season.endIslamicDay,
       active: season.active,
       priority: season.priority,
       manual: season.manual,
@@ -1994,8 +2161,8 @@ function SeasonsPanel({ onToast, onError }: { onToast: (message: string) => void
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="eyebrow">Calendrier commercial</p>
-          <h2 className="title-display text-3xl">Saisons</h2>
-          <p className="mt-1 text-xs text-[var(--muted)]">Le bandeau de la boutique s&apos;adapte automatiquement au calendrier. Vous pouvez aussi forcer une saison manuellement.</p>
+          <h2 className="title-display text-3xl">Saisons &amp; événements</h2>
+          <p className="mt-1 text-xs text-[var(--muted)]">Le bandeau et la vitrine s&apos;adaptent automatiquement au calendrier (dates fixes, jours de semaine, Pâques, Ramadan, Aïd…). Vous pouvez aussi forcer une période manuellement.</p>
         </div>
         <button
           type="button"
@@ -2047,7 +2214,13 @@ function SeasonsPanel({ onToast, onError }: { onToast: (message: string) => void
           <Field label="Texte du bandeau">
             <textarea className="input min-h-[80px]" value={draft.banner} onChange={(event) => setDraft({ ...draft, banner: event.target.value })} placeholder="Ex : Offrez-lui une tenue élégante pour la fête des pères." />
           </Field>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Field label="Type">
+              <select className="input" value={draft.kind} onChange={(event) => setDraft({ ...draft, kind: event.target.value === "event" ? "event" : "season" })}>
+                <option value="season">Saison</option>
+                <option value="event">Événement</option>
+              </select>
+            </Field>
             <Field label="Code promo">
               <input className="input" value={draft.promoCode} onChange={(event) => setDraft({ ...draft, promoCode: event.target.value.toUpperCase() })} placeholder="PAPAS10" />
             </Field>
@@ -2056,28 +2229,65 @@ function SeasonsPanel({ onToast, onError }: { onToast: (message: string) => void
             </Field>
             <Field label="Thème visuel">
               <select className="input" value={draft.theme} onChange={(event) => setDraft({ ...draft, theme: event.target.value })}>
-                {SEASON_THEMES.map((theme) => <option key={theme.value} value={theme.value}>{theme.label}</option>)}
+                {SEASON_THEME_OPTIONS.map((theme) => <option key={theme.value} value={theme.value}>{theme.label}</option>)}
               </select>
             </Field>
           </div>
-          <div className="grid gap-3 sm:grid-cols-4">
-            <Field label="Début (mois)">
-              <select className="input" value={draft.startMonth} onChange={(event) => setDraft({ ...draft, startMonth: Number(event.target.value) })}>
-                {MONTHS.map((month, index) => <option key={month} value={index + 1}>{month}</option>)}
-              </select>
-            </Field>
-            <Field label="Début (jour)">
-              <input type="number" min={1} max={31} className="input" value={draft.startDay} onChange={(event) => setDraft({ ...draft, startDay: Number(event.target.value) })} />
-            </Field>
-            <Field label="Fin (mois)">
-              <select className="input" value={draft.endMonth} onChange={(event) => setDraft({ ...draft, endMonth: Number(event.target.value) })}>
-                {MONTHS.map((month, index) => <option key={month} value={index + 1}>{month}</option>)}
-              </select>
-            </Field>
-            <Field label="Fin (jour)">
-              <input type="number" min={1} max={31} className="input" value={draft.endDay} onChange={(event) => setDraft({ ...draft, endDay: Number(event.target.value) })} />
-            </Field>
+
+          <div className="grid gap-3 lg:grid-cols-2">
+            <RuleEditor
+              title="Début de la période"
+              value={{
+                rule: draft.startRule,
+                month: draft.startMonth,
+                day: draft.startDay,
+                weekday: draft.startWeekday,
+                nth: draft.startNth,
+                offset: draft.startOffset,
+                islamicMonth: draft.startIslamicMonth,
+                islamicDay: draft.startIslamicDay,
+              }}
+              onChange={(value) => setDraft({
+                ...draft,
+                startRule: value.rule,
+                startMonth: value.month,
+                startDay: value.day,
+                startWeekday: value.weekday,
+                startNth: value.nth,
+                startOffset: value.offset,
+                startIslamicMonth: value.islamicMonth,
+                startIslamicDay: value.islamicDay,
+              })}
+            />
+            <RuleEditor
+              title="Fin de la période"
+              value={{
+                rule: draft.endRule,
+                month: draft.endMonth,
+                day: draft.endDay,
+                weekday: draft.endWeekday,
+                nth: draft.endNth,
+                offset: draft.endOffset,
+                islamicMonth: draft.endIslamicMonth,
+                islamicDay: draft.endIslamicDay,
+              }}
+              onChange={(value) => setDraft({
+                ...draft,
+                endRule: value.rule,
+                endMonth: value.month,
+                endDay: value.day,
+                endWeekday: value.weekday,
+                endNth: value.nth,
+                endOffset: value.offset,
+                endIslamicMonth: value.islamicMonth,
+                endIslamicDay: value.islamicDay,
+              })}
+            />
           </div>
+          <p className="rounded-xl bg-[var(--bg-soft)] px-3 py-2 text-xs leading-5 text-[var(--muted)]">
+            Les dates se répètent automatiquement chaque année. Pour un événement d&apos;un seul jour, utilisez la même règle au début et à la fin.
+            Ramadan et Aïd suivent le calendrier lunaire ; l&apos;administration peut toujours forcer la période exacte.
+          </p>
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Priorité">
               <input type="number" min={0} max={1000} className="input" value={draft.priority} onChange={(event) => setDraft({ ...draft, priority: Number(event.target.value) })} />
@@ -2117,6 +2327,7 @@ function SeasonsPanel({ onToast, onError }: { onToast: (message: string) => void
               </div>
               <p className="mt-2 line-clamp-3 text-xs leading-5 text-[var(--muted)]">{season.banner || "Aucun texte de bandeau."}</p>
               <div className="mt-2 flex flex-wrap gap-1.5">
+                <span className="badge bg-[var(--bg-soft)]">{season.kind === "event" ? "Événement" : "Saison"}</span>
                 {season.promoCode && <span className="badge bg-[var(--bg-soft)] font-mono">{season.promoCode}</span>}
                 <span className="badge bg-[var(--bg-soft)]">-{season.discountPercent}%</span>
                 {season.manual && <span className="badge bg-amber-100 text-amber-800">Forcée</span>}

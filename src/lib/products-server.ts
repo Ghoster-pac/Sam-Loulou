@@ -114,9 +114,17 @@ export async function fetchMedusaServerProducts(limit = 300): Promise<Product[]>
     .filter((product) => product.active !== false && product.id);
 }
 
+/** Horloge monotone (compatible prérendu, contrairement à Date.now). */
+function monotonicNow(): number {
+  return typeof performance !== "undefined" && typeof performance.now === "function"
+    ? performance.now()
+    : 0;
+}
+
 /** Catalogue serveur (Medusa → catalogue local), mis en cache 60 s. */
 export async function getServerProducts(): Promise<Product[]> {
-  if (cache && Date.now() - cache.at < TTL_MS) return cache.items;
+  const now = monotonicNow();
+  if (cache && now - cache.at < TTL_MS) return cache.items;
 
   let items: Product[] = [];
   try {
@@ -126,7 +134,7 @@ export async function getServerProducts(): Promise<Product[]> {
   }
   if (!items.length) items = localProducts;
 
-  cache = { at: Date.now(), items };
+  cache = { at: monotonicNow(), items };
   return items;
 }
 

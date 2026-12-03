@@ -3,8 +3,8 @@ import Link from "next/link";
 import { formatPrice } from "@/data/catalog";
 import { useProducts } from "@/context/ProductsContext";
 import { ProductCard } from "@/components/ProductCard";
-import { CampaignBanner } from "@/components/CampaignBanner";
 import { NewsletterForm } from "@/components/NewsletterForm";
+import { SeasonShowcase } from "@/components/SeasonShowcase";
 import { imageSrc } from "@/lib/images";
 
 export default function Home() {
@@ -34,7 +34,7 @@ export default function Home() {
               <Link href="/catalogue?promo=1" className="btn-secondary">Voir les promotions</Link>
             </div>
             <div className="mt-10 grid grid-cols-3 gap-4 max-w-lg">
-              {[["88+","Articles"],["24-72h","Livraison CI"],["Mobile Money","Paiement facile"]].map(([a,b])=>(
+              {[[`${products.length || 80}+`,"Articles"],["24-72h","Livraison CI"],["Mobile Money","Paiement facile"]].map(([a,b])=>(
                 <div key={b} className="bg-white/70 border border-[var(--line)] rounded-2xl p-4">
                   <div className="font-bold text-lg text-[var(--bordeaux)]">{a}</div>
                   <div className="text-sm text-[var(--muted)]">{b}</div>
@@ -55,12 +55,12 @@ export default function Home() {
         </div>
       </section>
 
-      <CampaignBanner />
+      <SeasonShowcase />
 
       <section className="container-shell py-10 grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
           ["Livraison rapide","Partout en Côte d'Ivoire"],
-          ["Paiement Mobile Money","Orange, MTN, Wave"],
+          ["Paiement Mobile Money","Orange, MTN, Moov"],
           ["Sélection tendance","Élégance & qualité"],
           ["Support réactif","WhatsApp & conseillère IA"],
         ].map(([t,d])=> (
@@ -120,7 +120,7 @@ export default function Home() {
           <div>
             <div className="eyebrow">Newsletter & Fidélité</div>
             <h2 className="title-display text-4xl mt-2">Rejoignez l&apos;univers Chez LouLou</h2>
-            <p className="mt-4 text-[var(--muted)] leading-7">Recevez les nouveautés, offres exclusives et conseils mode. Programme fidélité bientôt disponible pour récompenser vos achats.</p>
+            <p className="mt-4 text-[var(--muted)] leading-7">Recevez les nouveautés, offres exclusives et conseils mode. Cumulez des points fidélité à chaque commande livrée et transformez-les en réductions.</p>
           </div>
           <NewsletterForm />
         </div>

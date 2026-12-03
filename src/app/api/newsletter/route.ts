@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { serviceClient } from "@/lib/order-service";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
+import { sendNewsletterWelcome } from "@/lib/order-email";
 
 
 function validEmail(value: string): boolean {
@@ -28,6 +29,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Inscription momentanément indisponible." }, { status: 503 });
   }
 
+  const { data: existing } = await admin
+    .from("newsletter_subscribers")
+    .select("id")
+    .eq("email", email)
+    .maybeSingle();
+
   const { error } = await admin
     .from("newsletter_subscribers")
     .upsert(
@@ -37,6 +44,14 @@ export async function POST(request: Request) {
 
   if (error) {
     return NextResponse.json({ error: "Inscription impossible pour le moment." }, { status: 500 });
+  }
+
+  if (!existing) {
+    try {
+      await sendNewsletterWelcome(email);
+    } catch {
+      // L'email de bienvenue ne doit pas bloquer l'inscription.
+    }
   }
 
   return NextResponse.json({ ok: true });

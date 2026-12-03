@@ -5,6 +5,7 @@ import { useStore } from "@/context/StoreContext";
 import { useRouter } from "next/navigation";
 import { useAdmin } from "@/lib/admin";
 import { site } from "@/lib/site";
+import { PromoBar } from "@/components/PromoBar";
 
 export function Header() {
   const { cartCount, wishlist, user } = useStore();
@@ -16,9 +17,7 @@ export function Header() {
 
   return (
     <header className="sticky top-0 z-50 bg-[#fffaf7]/92 backdrop-blur border-b border-[var(--line)]">
-      <div className="bg-[var(--bordeaux)] text-white text-xs sm:text-sm text-center py-2 px-4">
-        Livraison Abidjan/CI • Mobile Money (MTN, Moov, Orange) • Code: {site.promoLaunch.code} -{site.promoLaunch.percent}% • {site.hours}
-      </div>
+      <PromoBar />
       <div className="container-shell py-4 flex items-center justify-between gap-4">
         <button className="md:hidden text-2xl" onClick={() => setOpen(v=>!v)} aria-label="Menu">☰</button>
         <Link href="/" className="flex flex-col leading-none">
@@ -30,6 +29,8 @@ export function Header() {
           <Link href="/catalogue?cat=Chaussures" className="hover:text-[var(--rose-deep)]">Chaussures</Link>
           <Link href="/catalogue?cat=Sacs+%26+Accessoires" className="hover:text-[var(--rose-deep)]">Sacs & Accessoires</Link>
           <Link href="/catalogue?promo=1" className="hover:text-[var(--rose-deep)]">Promotions</Link>
+          <Link href="/a-propos" className="hover:text-[var(--rose-deep)]">La maison</Link>
+          <Link href="/contact" className="hover:text-[var(--rose-deep)]">Contact</Link>
           {isAdmin && <Link href="/admin" className="hover:text-[var(--rose-deep)]">Administration</Link>}
         </nav>
         <div className="flex items-center gap-3 sm:gap-4">
@@ -46,7 +47,8 @@ export function Header() {
           <form onSubmit={submit}><input value={q} onChange={e=>setQ(e.target.value)} className="input" placeholder="Rechercher un article..." /></form>
           {[
             ["/catalogue","Catalogue"],["/catalogue?cat=Chaussures","Chaussures"],["/catalogue?cat=Sacs+%26+Accessoires","Sacs & Accessoires"],
-            ["/catalogue?promo=1","Promotions"],["/favoris","Favoris"],["/compte","Mon compte"],
+            ["/catalogue?promo=1","Promotions"],["/a-propos","La maison"],["/contact","Contact"],
+            ["/guide-des-tailles","Guide des tailles"],["/faq","FAQ"],["/favoris","Favoris"],["/compte","Mon compte"],
             ...(isAdmin ? [["/admin","Administration"]] : [])
           ].map(([href,label]) => <Link key={href} href={href} onClick={()=>setOpen(false)} className="block py-2 border-b border-[var(--line)]">{label}</Link>)}
         </div>

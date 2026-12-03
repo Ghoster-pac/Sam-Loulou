@@ -2,15 +2,16 @@
 import { useState } from "react";
 import { formatPrice, Product } from "@/data/catalog";
 import { useProducts } from "@/context/ProductsContext";
+import { site } from "@/lib/site";
 
 type Msg = { role: "user" | "assistant"; text: string };
 
 function reply(input: string, products: Product[]): string {
   const q = input.toLowerCase();
   const matches = products.filter(p => q.split(/\s+/).some(w => w.length > 2 && (p.name.toLowerCase().includes(w) || p.category.toLowerCase().includes(w) || p.subcategory.toLowerCase().includes(w) || p.colors.join(" ").toLowerCase().includes(w)))).slice(0,3);
-  if (q.includes("livraison")) return "Nous livrons à Abidjan et en Côte d'Ivoire. Délais: 24h, 48h ou 72h selon la commune/zone. Frais selon commune, livraison offerte dès 30 000 FCFA. Souhaitez-vous voir nos nouveautés ?";
-  if (q.includes("paiement") || q.includes("mobile money") || q.includes("wave") || q.includes("orange") || q.includes("mtn") || q.includes("moov")) return "Nous acceptons MTN Mobile Money, Moov Money et Orange Money. Une avance de 30% est demandée pour confirmer la commande, le reste est payable à la livraison/réception.";
-  if (q.includes("retour") || q.includes("rembourse")) return "Les retours/remboursements sont possibles dans le délai indiqué par la politique (7h après réception, à confirmer avec le service client). Contact WhatsApp: 0501089777 / 014097723.";
+  if (q.includes("livraison")) return `Nous livrons à Abidjan et en Côte d'Ivoire. Délais : 24h, 48h ou 72h selon la commune/zone. Frais selon la commune, livraison offerte dès ${site.freeShippingFrom.toLocaleString("fr-FR")} FCFA. Souhaitez-vous voir nos nouveautés ?`;
+  if (q.includes("paiement") || q.includes("mobile money") || q.includes("orange") || q.includes("mtn") || q.includes("moov")) return `Nous acceptons MTN Mobile Money, Moov Money et Orange Money. Une avance de ${site.advancePaymentPercent}% est demandée pour confirmer la commande, le reste est payable à la livraison/réception.`;
+  if (q.includes("retour") || q.includes("rembourse")) return `Les retours/remboursements sont possibles dans un délai de ${site.returnWindowDays} jours après réception. Contactez le service client sur WhatsApp : ${site.whatsapp} / ${site.whatsapp2}.`;
   if (matches.length) return `Je vous recommande : ${matches.map(p => `${p.name} (${formatPrice(p.price)})`).join(", ")}. Voulez-vous que je vous propose des articles assortis ?`;
   return "Je suis l'assistante Chez LouLou ✨ Je peux vous aider à trouver des chaussures, sacs, vérifier la livraison, le paiement Mobile Money ou suivre une commande. Dites-moi ce que vous cherchez.";
 }

@@ -13,6 +13,7 @@ export async function GET() {
       upcoming: snapshot.upcoming,
       promoCode: snapshot.promoCode,
       discountPercent: snapshot.discountPercent,
+      promos: snapshot.promos,
     },
     { headers: { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300" } }
   );

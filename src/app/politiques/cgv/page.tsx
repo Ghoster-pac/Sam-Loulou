@@ -11,7 +11,7 @@ export default function CGVPage() {
         <section><h2 className="text-xl font-semibold text-[var(--text)] mb-2">2. Prix</h2><p>Les prix sont affichés en FCFA (XOF). Les promotions et codes promo sont applicables selon conditions en vigueur.</p></section>
         <section><h2 className="text-xl font-semibold text-[var(--text)] mb-2">3. Commande & paiement</h2><p>Paiement Mobile Money accepté: MTN, Moov, Orange. Une avance de <strong>{site.advancePaymentPercent}%</strong> est requise avant confirmation/traitement. Le solde est payable à la livraison/réception selon accord.</p></section>
         <section><h2 className="text-xl font-semibold text-[var(--text)] mb-2">4. Livraison</h2><p>Livraison à Abidjan et intérieur de Côte d&apos;Ivoire. Délais indicatifs: 24h, 48h, 72h selon zone. Livraison gratuite dès {site.freeShippingFrom.toLocaleString('fr-FR')} FCFA.</p></section>
-        <section><h2 className="text-xl font-semibold text-[var(--text)] mb-2">5. Retours</h2><p>Voir la politique de retours et remboursements. Délai annoncé: {site.returnWindowHours}h après réception (à confirmer contractuellement).</p></section>
+        <section><h2 className="text-xl font-semibold text-[var(--text)] mb-2">5. Retours</h2><p>Voir la politique de retours et remboursements. Délai annoncé : {site.returnWindowDays} jours après réception.</p></section>
       </div>
     </div>
   );

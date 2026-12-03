@@ -6,7 +6,7 @@ import { formatPrice } from "@/data/catalog";
 import { site, deliveryZones } from "@/lib/site";
 import { supabase } from "@/lib/supabase";
 
-type SeasonPromo = { code: string; percent: number; name: string };
+type SeasonPromo = { code: string; percent: number; name: string; kind?: string; emoji?: string };
 
 export default function CheckoutPage() {
   const { cart, cartTotal, placeOrder, user } = useStore();
@@ -42,13 +42,15 @@ export default function CheckoutPage() {
   useEffect(() => {
     fetch("/api/seasons")
       .then((res) => res.json())
-      .then((data: { seasons?: Array<{ promoCode?: string | null; discountPercent?: number; name?: string; active?: boolean }> }) => {
-        const promos = (data.seasons || [])
-          .filter((season) => season.active && season.promoCode && (season.discountPercent || 0) > 0)
-          .map((season) => ({
-            code: String(season.promoCode).toUpperCase(),
-            percent: Number(season.discountPercent) || 0,
-            name: String(season.name || "Offre"),
+      .then((data: { promos?: SeasonPromo[] }) => {
+        const promos = (data.promos || [])
+          .filter((promo) => promo.code && (promo.percent || 0) > 0)
+          .map((promo) => ({
+            code: String(promo.code).toUpperCase(),
+            percent: Number(promo.percent) || 0,
+            name: String(promo.name || "Offre"),
+            kind: promo.kind,
+            emoji: promo.emoji,
           }));
         setSeasonsPromos(promos);
       })
@@ -61,8 +63,9 @@ export default function CheckoutPage() {
   const promoPercent = useMemo(() => {
     const code = promo.trim().toUpperCase();
     if (!code) return 0;
-    if (code === site.promoLaunch.code.toUpperCase()) return site.promoLaunch.percent;
-    return seasonsPromos.find((candidate) => candidate.code === code)?.percent ?? 0;
+    const found = seasonsPromos.find((candidate) => candidate.code === code);
+    if (found) return found.percent;
+    return code === site.promoLaunch.code.toUpperCase() ? site.promoLaunch.percent : 0;
   }, [promo, seasonsPromos]);
 
   const promoDiscount = Math.round(cartTotal * promoPercent / 100);
@@ -131,7 +134,7 @@ export default function CheckoutPage() {
           {promoMsg && <div className={`text-sm ${promoPercent ? "text-green-700" : "text-red-600"}`}>{promoMsg}</div>}
           {seasonsPromos.length > 0 && (
             <p className="text-xs text-[var(--muted)]">
-              Offres saisonnières actives : {seasonsPromos.map((season) => `${season.code} (-${season.percent}%)`).join(" • ")}
+              Codes actifs : {seasonsPromos.map((promo) => `${promo.code} (-${promo.percent}%)`).join(" • ")}
             </p>
           )}
 

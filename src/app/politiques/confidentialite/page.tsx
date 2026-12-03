@@ -9,6 +9,7 @@ export default function ConfidentialitePage() {
         <p>{site.legalName} collecte les informations nécessaires au traitement des commandes: nom, téléphone, adresse, email, historique d&apos;achat.</p>
         <section><h2 className="text-xl font-semibold text-[var(--text)] mb-2">Utilisation</h2><p>Traitement commandes, livraison, support client, prévention fraude, communications marketing uniquement avec consentement.</p></section>
         <section><h2 className="text-xl font-semibold text-[var(--text)] mb-2">Partage</h2><p>Les données peuvent être partagées avec les prestataires techniques nécessaires (paiement, hébergement, email, livraison) uniquement pour l&apos;exécution du service.</p></section>
+        <section><h2 className="text-xl font-semibold text-[var(--text)] mb-2">Mesure d&apos;audience</h2><p>Nous enregistrons uniquement les pages consultées et la provenance de la visite, sans cookie publicitaire ni identifiant personnel. Ces statistiques agrégées servent à améliorer la boutique et ne sont accessibles qu&apos;à l&apos;équipe d&apos;administration.</p></section>
         <section><h2 className="text-xl font-semibold text-[var(--text)] mb-2">Vos droits</h2><p>Vous pouvez demander accès, rectification ou suppression via {site.email} ou WhatsApp {site.whatsapp}.</p></section>
       </div>
     </div>

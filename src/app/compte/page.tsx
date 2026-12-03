@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
 import { useStore } from "@/context/StoreContext";
 import { formatPrice } from "@/data/catalog";
 import { loyaltyTier, site } from "@/lib/site";
@@ -13,7 +13,9 @@ type LoyaltyTransaction = { id: string; points: number; reason: string; createdA
 function CompteInner() {
   const { user, login, signup, logout, orders, refreshOrders } = useStore();
   const sp = useSearchParams();
+  const router = useRouter();
   const newOrder = sp.get("order");
+  const resetRequested = sp.get("reset") === "1";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
@@ -23,15 +25,18 @@ function CompteInner() {
   const confirmed = sp.get("confirmed") === "1";
   const [loyalty, setLoyalty] = useState<LoyaltyAccount | null>(null);
   const [loyaltyHistory, setLoyaltyHistory] = useState<LoyaltyTransaction[]>([]);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetError, setResetError] = useState("");
+  const [resetMessage, setResetMessage] = useState("");
+  const [requestBusy, setRequestBusy] = useState(false);
+  const [requestMessage, setRequestMessage] = useState("");
 
   useEffect(() => { void refreshOrders(); }, [refreshOrders]);
 
   useEffect(() => {
-    if (!supabase || !user) {
-      setLoyalty(null);
-      setLoyaltyHistory([]);
-      return;
-    }
+    if (!supabase || !user) return;
     let cancelled = false;
     void Promise.all([
       supabase
@@ -64,7 +69,123 @@ function CompteInner() {
     return () => { cancelled = true; };
   }, [user]);
 
+  async function updatePassword(event: React.FormEvent) {
+    event.preventDefault();
+    setResetError("");
+    setResetMessage("");
+    if (newPassword.length < 6) {
+      setResetError("Le nouveau mot de passe doit contenir au moins 6 caractères.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setResetError("Les deux mots de passe ne correspondent pas.");
+      return;
+    }
+    if (!supabase) {
+      setResetError("La réinitialisation n'est pas disponible pour le moment.");
+      return;
+    }
+    setResetBusy(true);
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) {
+        setResetError("Lien expiré ou invalide. Demandez un nouvel email de réinitialisation.");
+        return;
+      }
+      setResetMessage("Mot de passe mis à jour. Vous pouvez maintenant vous connecter.");
+      setNewPassword("");
+      setConfirmPassword("");
+      router.replace("/compte");
+    } finally {
+      setResetBusy(false);
+    }
+  }
+
+  async function requestPasswordReset() {
+    setErr("");
+    setRequestMessage("");
+    if (!email.trim()) {
+      setErr("Indiquez votre email pour recevoir le lien de réinitialisation.");
+      return;
+    }
+    if (!supabase) {
+      setErr("La réinitialisation n'est pas disponible pour le moment.");
+      return;
+    }
+    setRequestBusy(true);
+    try {
+      const origin = typeof window !== "undefined" ? window.location.origin : "https://cheloulou2.vercel.app";
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${origin}/compte?reset=1`,
+      });
+      if (error) {
+        setErr(error.message);
+      } else {
+        setRequestMessage("Si ce compte existe, un email de réinitialisation vient d'être envoyé.");
+      }
+    } finally {
+      setRequestBusy(false);
+    }
+  }
+
+  const resetPanel = (resetRequested || resetMessage) ? (
+    <div className="card-surface p-6 space-y-4">
+      <div>
+        <div className="eyebrow">Sécurité du compte</div>
+        <h2 className="title-display mt-1 text-3xl">Nouveau mot de passe</h2>
+        <p className="mt-2 text-sm text-[var(--muted)]">
+          Choisissez un mot de passe d&apos;au moins 6 caractères. Il remplacera votre ancien mot de passe.
+        </p>
+      </div>
+      {resetMessage && (
+        <div className="rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">{resetMessage}</div>
+      )}
+      {resetError && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{resetError}</div>
+      )}
+      <form onSubmit={updatePassword} className="space-y-3">
+        <input
+          className="input"
+          type="password"
+          placeholder="Nouveau mot de passe"
+          value={newPassword}
+          onChange={(event) => setNewPassword(event.target.value)}
+          minLength={6}
+          required
+        />
+        <input
+          className="input"
+          type="password"
+          placeholder="Confirmer le nouveau mot de passe"
+          value={confirmPassword}
+          onChange={(event) => setConfirmPassword(event.target.value)}
+          minLength={6}
+          required
+        />
+        <button className="btn-primary w-full disabled:opacity-60" disabled={resetBusy}>
+          {resetBusy ? "Mise à jour…" : "Mettre à jour mon mot de passe"}
+        </button>
+      </form>
+      <button
+        type="button"
+        onClick={() => router.replace("/compte")}
+        className="text-xs font-semibold text-[var(--bordeaux)] underline"
+      >
+        Retour à la connexion
+      </button>
+    </div>
+  ) : null;
+
   if (!user) {
+    if (resetPanel) {
+      return (
+        <div className="container-shell section-pad max-w-2xl">
+          <div className="eyebrow">Espace cliente</div>
+          <h1 className="title-display text-5xl mt-2 mb-6">Réinitialisation</h1>
+          {resetPanel}
+        </div>
+      );
+    }
     return (
       <div className="container-shell section-pad max-w-2xl">
         <div className="eyebrow">Espace cliente</div>
@@ -87,7 +208,16 @@ function CompteInner() {
           <input className="input" placeholder="Email" type="email" value={email} onChange={e=>setEmail(e.target.value)} required />
           <input className="input" placeholder="Mot de passe" type="password" value={password} onChange={e=>setPassword(e.target.value)} required minLength={6} />
           {err && <div className="text-sm text-red-600">{err}</div>}
+          {requestMessage && <div className="rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">{requestMessage}</div>}
           <button className="btn-primary w-full">{mode==="login"?"Se connecter":"Créer mon compte"}</button>
+          <button
+            type="button"
+            onClick={() => void requestPasswordReset()}
+            disabled={requestBusy}
+            className="block w-full text-center text-xs font-semibold text-[var(--bordeaux)] underline disabled:opacity-60"
+          >
+            {requestBusy ? "Envoi du lien…" : "Mot de passe oublié ?"}
+          </button>
         </form>
       </div>
     );
@@ -99,6 +229,7 @@ function CompteInner() {
         <div><div className="eyebrow">Mon compte</div><h1 className="title-display text-5xl mt-2">Bonjour, {user.name}</h1><p className="text-[var(--muted)]">{user.email}</p></div>
         <button onClick={async()=>{await logout();}} className="btn-secondary">Se déconnecter</button>
       </div>
+      {resetPanel && <div className="mb-6">{resetPanel}</div>}
       {confirmed && <div className="mb-6 p-4 rounded-xl bg-green-50 border border-green-200 text-green-800">Email confirmé avec succès. Bienvenue chez Chez Loulou ✨</div>}
       {newOrder && <div className="mb-6 p-4 rounded-xl bg-green-50 border border-green-200 text-green-800">Commande {newOrder} confirmée ! Vous recevrez une notification de suivi.</div>}
       <div className="grid md:grid-cols-3 gap-4 mb-8">
@@ -139,9 +270,9 @@ function CompteInner() {
           <h2 className="font-semibold text-xl mb-4">Services</h2>
           <div className="space-y-3 text-sm">
             <Link href="/favoris" className="block p-3 border border-[var(--line)] rounded-xl hover:bg-[var(--bg-soft)]">Mes favoris / Wishlist</Link>
-            <div className="p-3 border border-[var(--line)] rounded-xl">Adresses enregistrées (à configurer)</div>
-            <div className="p-3 border border-[var(--line)] rounded-xl">Notifications & préférences marketing</div>
-            <div className="p-3 border border-[var(--line)] rounded-xl">Retours & remboursements</div>
+            <Link href="/guide-des-tailles" className="block p-3 border border-[var(--line)] rounded-xl hover:bg-[var(--bg-soft)]">Guide des tailles</Link>
+            <Link href="/politiques/retours" className="block p-3 border border-[var(--line)] rounded-xl hover:bg-[var(--bg-soft)]">Retours & remboursements</Link>
+            <Link href="/contact" className="block p-3 border border-[var(--line)] rounded-xl hover:bg-[var(--bg-soft)]">Contacter la boutique</Link>
           </div>
         </div>
       </div>

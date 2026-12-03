@@ -4,7 +4,7 @@ export const site = {
   tagline: "Élégance, Luxe et Mode à Bas Prix",
   url: process.env.NEXT_PUBLIC_SITE_URL || "https://cheloulou2.vercel.app",
   whatsapp: process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "0501089777",
-  whatsapp2: process.env.NEXT_PUBLIC_WHATSAPP_NUMBER_2 || "0140977723",
+  whatsapp2: process.env.NEXT_PUBLIC_WHATSAPP_NUMBER_2 || "014097723",
   email: process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "roxanneloulou37@gmail.com",
   email2: process.env.NEXT_PUBLIC_SUPPORT_EMAIL_2 || "pacmanghoster@gmail.com",
   address: "Cocody",
@@ -16,7 +16,7 @@ export const site = {
   advancePaymentPercent: 30,
   mobileMoneyNumber1: process.env.NEXT_PUBLIC_MOBILE_MONEY_NUMBER_1 || "014097723",
   mobileMoneyNumber2: process.env.NEXT_PUBLIC_MOBILE_MONEY_NUMBER_2 || "0501089777",
-  returnWindowHours: 7, // tel qu'indiqué; à confirmer si "7 jours"
+  returnWindowDays: 7,
   promoLaunch: { code: "B1NV3NU3", percent: 10 },
   loyaltyPointsPerThousand: 1,
   loyaltyRewards: [

@@ -5,7 +5,7 @@ import type { Product } from "@/data/catalog";
 import { deliveryZones, site } from "@/lib/site";
 import { fetchMedusaServerProducts, getServerProducts } from "@/lib/products-server";
 import { getSeasons } from "@/lib/seasons-server";
-import { promoPercentForCode } from "@/lib/seasons";
+import { resolvePromo } from "@/lib/promos";
 import { setMedusaStock } from "@/lib/medusa-admin";
 import { sendOrderEmails, type OrderEmailItem } from "@/lib/order-email";
 
@@ -215,8 +215,8 @@ export async function createOrder(
   let promoPercent = 0;
   if (promoCode) {
     const seasons = await getSeasons();
-    const launch = promoCode === site.promoLaunch.code.toUpperCase() ? site.promoLaunch.percent : 0;
-    promoPercent = Math.max(launch, promoPercentForCode(seasons, promoCode));
+    const promo = resolvePromo(promoCode, seasons);
+    promoPercent = promo?.percent ?? 0;
     if (!promoPercent) {
       return { ok: false, status: 400, error: `Le code promo « ${promoCode} » n'est pas valide ou a expiré.` };
     }
@@ -324,10 +324,14 @@ export async function createOrder(
       commune,
       address,
       subtotal,
+      shipping,
+      discount,
       total,
       advance,
       remaining,
       payment,
+      status: "En attente d'avance",
+      paymentStatus: "En attente d'avance",
       promoCode: promoCode || undefined,
       items: emailItems,
     });

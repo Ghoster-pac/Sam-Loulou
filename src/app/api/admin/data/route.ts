@@ -1,5 +1,7 @@
 import { randomUUID } from "crypto";
 import { requireAdmin } from "@/lib/admin-server";
+import { getSeasonSnapshot } from "@/lib/seasons-server";
+import { sendOrderStatusEmail, type OrderEmailPayload } from "@/lib/order-email";
 
 
 const ORDER_STATUSES = new Set([
@@ -30,6 +32,29 @@ type ProfileRow = {
   role: string;
 };
 
+function toEmailOrder(row: Record<string, unknown>): OrderEmailPayload {
+  return {
+    id: String(row.id ?? ""),
+    customerName: String(row.customer_name ?? ""),
+    customerEmail: row.customer_email ? String(row.customer_email) : undefined,
+    customerPhone: String(row.customer_phone ?? ""),
+    city: String(row.city ?? ""),
+    commune: String(row.commune ?? ""),
+    address: String(row.address ?? ""),
+    subtotal: Number(row.subtotal) || 0,
+    shipping: Number(row.shipping) || 0,
+    discount: Number(row.discount) || 0,
+    total: Number(row.total) || 0,
+    advance: Number(row.advance) || 0,
+    remaining: Number(row.remaining) || 0,
+    payment: String(row.payment_method ?? ""),
+    status: String(row.status ?? ""),
+    paymentStatus: String(row.payment_status ?? ""),
+    promoCode: row.promo_code ? String(row.promo_code) : undefined,
+    items: Array.isArray(row.items) ? (row.items as OrderEmailPayload["items"]) : [],
+  };
+}
+
 export async function GET(request: Request) {
   const guard = await requireAdmin(request);
   if (!guard.ok) {
@@ -38,7 +63,7 @@ export async function GET(request: Request) {
 
   const admin = guard.admin;
 
-  const [ordersResult, reviewsResult, profilesResult, loyaltyResult, productsResult, newsletterResult] =
+  const [ordersResult, reviewsResult, profilesResult, loyaltyResult, productsResult, newsletterResult, pageViewsResult, seasonSnapshot] =
     await Promise.all([
       admin.from("orders").select("*").order("created_at", { ascending: false }).limit(300),
       admin.from("reviews").select("*").order("created_at", { ascending: false }).limit(200),
@@ -46,6 +71,8 @@ export async function GET(request: Request) {
       admin.from("loyalty_accounts").select("user_id,points,lifetime_points,updated_at"),
       admin.from("products").select("id,name").limit(500),
       admin.from("newsletter_subscribers").select("id,email,source,active,created_at").order("created_at", { ascending: false }).limit(500),
+      admin.from("page_views").select("path,created_at").order("created_at", { ascending: false }).limit(5000),
+      getSeasonSnapshot(),
     ]);
 
   if (ordersResult.error) {
@@ -158,6 +185,28 @@ export async function GET(request: Request) {
   }
   const topProducts = Array.from(topMap.values()).sort((a, b) => b.qty - a.qty).slice(0, 8);
 
+  const now = new Date();
+  const dayMs = 86_400_000;
+  const views = (pageViewsResult.data || []).map((row) => ({
+    path: String(row.path || "/"),
+    createdAt: String(row.created_at || ""),
+  }));
+  const visits7 = views.filter((view) => {
+    const created = new Date(view.createdAt).getTime();
+    return Number.isFinite(created) && now.getTime() - created <= 7 * dayMs;
+  }).length;
+  const visits30 = views.filter((view) => {
+    const created = new Date(view.createdAt).getTime();
+    return Number.isFinite(created) && now.getTime() - created <= 30 * dayMs;
+  }).length;
+  const pageMap = new Map<string, number>();
+  for (const view of views) {
+    pageMap.set(view.path, (pageMap.get(view.path) || 0) + 1);
+  }
+  const topPages = Array.from(pageMap, ([path, count]) => ({ path, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 8);
+
   return Response.json({
     orders,
     reviews,
@@ -172,6 +221,9 @@ export async function GET(request: Request) {
     newsletter,
     series,
     topProducts,
+    topPages,
+    promos: seasonSnapshot.promos,
+    activeSeason: seasonSnapshot.active,
     stats: {
       ordersCount: orders.length,
       revenue: totalRevenue,
@@ -186,6 +238,8 @@ export async function GET(request: Request) {
       customers: profiles.filter((profile) => profile.role !== "admin").length,
       loyaltyPoints: loyalty.reduce((sum, account) => sum + account.points, 0),
       subscribers: newsletter.filter((subscriber) => subscriber.active).length,
+      visits7,
+      visits30,
     },
   });
 }
@@ -211,6 +265,15 @@ export async function PATCH(request: Request) {
       }
       const { error } = await guard.admin.from("orders").update({ status: value }).eq("id", id);
       if (error) return Response.json({ error: "Mise à jour impossible." }, { status: 500 });
+
+      const { data: order } = await guard.admin.from("orders").select("*").eq("id", id).maybeSingle();
+      if (order) {
+        try {
+          await sendOrderStatusEmail(toEmailOrder(order as Record<string, unknown>), value);
+        } catch {
+          // La notification ne doit jamais faire échouer la mise à jour.
+        }
+      }
       return Response.json({ ok: true, id, field, value });
     }
     if (field === "payment_status") {

@@ -5,6 +5,7 @@ import { site } from "@/lib/site";
 import { callAi, getAiCandidates } from "@/lib/ai";
 import { fetchMedusaServerProducts } from "@/lib/products-server";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
+import { getSeasonSnapshot } from "@/lib/seasons-server";
 
 const CHAT_WINDOW_MS = 10 * 60_000;
 const CHAT_LIMIT = Number(process.env.CHAT_RATE_LIMIT ?? 30) || 30;
@@ -122,6 +123,10 @@ export async function POST(request: Request) {
     }
 
     const catalog = await catalogLines();
+    const seasonSnapshot = await getSeasonSnapshot();
+    const promoLine = seasonSnapshot.promos.length
+      ? seasonSnapshot.promos.map((promo) => `${promo.code} (-${promo.percent}%, ${promo.name})`).join(", ")
+      : `${site.promoLaunch.code} (-${site.promoLaunch.percent}%)`;
 
     const system = [
       `Vous êtes LouLou, conseillère mode de ${site.name}, à ${site.address}, ${site.city}, ${site.country}.`,
@@ -129,9 +134,12 @@ export async function POST(request: Request) {
       `WhatsApp: ${site.whatsapp} / ${site.whatsapp2}. Emails: ${site.email} / ${site.email2}.`,
       `Paiement: MTN Mobile Money, Moov Money et Orange Money uniquement. Avance de ${site.advancePaymentPercent}% pour confirmer, reste à la livraison/réception.`,
       `Livraison en Côte d'Ivoire: 24h, 48h ou 72h selon la commune. Frais selon commune, offerte dès ${formatPrice(site.freeShippingFrom)}.`,
-      `Code promo de lancement: ${site.promoLaunch.code} (-${site.promoLaunch.percent}%).`,
+      `Codes promo réellement actifs aujourd'hui: ${promoLine}.`,
+      seasonSnapshot.active
+        ? `Événement en cours: ${seasonSnapshot.active.emoji} ${seasonSnapshot.active.name} — ${seasonSnapshot.active.banner}`
+        : "Aucun événement saisonnier en cours.",
       "Répondez toujours en français, de façon courte, chaleureuse et utile.",
-      "Recommandez au maximum 3 produits à partir du catalogue ci-dessous. Ne inventez aucun produit, prix, stock ou moyen de paiement.",
+      "Recommandez au maximum 3 produits à partir du catalogue ci-dessous. N'inventez aucun produit, prix, stock ou moyen de paiement.",
       "Si vous ne savez pas, invitez la cliente à contacter le WhatsApp de la boutique.",
       "",
       "Catalogue actif:",

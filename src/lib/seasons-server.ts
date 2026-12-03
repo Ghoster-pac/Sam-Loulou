@@ -8,6 +8,7 @@ import {
   sortSeasons,
   type Season,
 } from "@/lib/seasons";
+import { allActivePromos, type Promo } from "@/lib/promos";
 
 const TTL_MS = 30_000;
 let cache: { at: number; seasons: Season[] } | null = null;
@@ -40,9 +41,30 @@ export async function getSeasons(force = false): Promise<Season[]> {
         .order("priority", { ascending: false })
         .abortSignal(AbortSignal.timeout(3500));
       if (!error && Array.isArray(data) && data.length) {
-        const seasons = sortSeasons(
-          (data as Array<Record<string, unknown>>).map(seasonFromRow)
-        );
+        const rows = data as Array<Record<string, unknown>>;
+        const migrated = rows.some((row) => Object.prototype.hasOwnProperty.call(row, "start_rule"));
+
+        let seasons: Season[];
+        if (migrated) {
+          seasons = sortSeasons(rows.map(seasonFromRow));
+        } else {
+          // Base pas encore migrée : on utilise le calendrier complet par défaut
+          // en conservant les réglages actif / forcé / priorité déjà enregistrés.
+          const overrides = new Map(rows.map((row) => [String(row.id), row]));
+          seasons = sortSeasons(
+            DEFAULT_SEASONS.map((season) => {
+              const row = overrides.get(season.id);
+              if (!row) return season;
+              return {
+                ...season,
+                active: row.active !== false,
+                manual: row.manual === true,
+                priority: Number(row.priority) || season.priority,
+              };
+            })
+          );
+        }
+
         cache = { at: Date.now(), seasons };
         return seasons;
       }
@@ -62,6 +84,7 @@ export type SeasonSnapshot = {
   upcoming: { season: Season; days: number; start: string } | null;
   promoCode: string | null;
   discountPercent: number;
+  promos: Promo[];
 };
 
 export async function getSeasonSnapshot(force = false): Promise<SeasonSnapshot> {
@@ -79,5 +102,6 @@ export async function getSeasonSnapshot(force = false): Promise<SeasonSnapshot> 
       : null,
     promoCode: active?.promoCode ?? null,
     discountPercent: active?.discountPercent ?? 0,
+    promos: allActivePromos(seasons, now),
   };
 }
