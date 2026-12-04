@@ -1,7 +1,22 @@
 import { randomUUID } from "crypto";
 import { requireAdmin } from "@/lib/admin-server";
 import { getSeasonSnapshot } from "@/lib/seasons-server";
-import { sendOrderStatusEmail, type OrderEmailPayload } from "@/lib/order-email";
+import {
+  sendOrderReceiptEmail,
+  sendOrderStatusEmail,
+  type OrderEmailPayload,
+} from "@/lib/order-email";
+import { buildReceiptPdf, type ReceiptOrder } from "@/lib/receipt";
+import { notifyOrderReceipt, notifyOrderStatus } from "@/lib/notifications";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+/** Statuts qui valident la commande et déclenchent l'émission du reçu PDF. */
+const VALIDATED_STATUSES = new Set([
+  "Avance reçue",
+  "En préparation",
+  "Expédiée",
+  "Livrée",
+]);
 
 
 const ORDER_STATUSES = new Set([
@@ -53,6 +68,87 @@ function toEmailOrder(row: Record<string, unknown>): OrderEmailPayload {
     promoCode: row.promo_code ? String(row.promo_code) : undefined,
     items: Array.isArray(row.items) ? (row.items as OrderEmailPayload["items"]) : [],
   };
+}
+
+function toReceiptOrder(row: Record<string, unknown>): ReceiptOrder {
+  const base = toEmailOrder(row);
+  return {
+    ...base,
+    id: base.id || String(row.id ?? ""),
+    createdAt: row.created_at ? String(row.created_at) : null,
+    items: base.items as ReceiptOrder["items"],
+  };
+}
+
+/**
+ * Prévient la cliente (email + plateforme) à chaque changement de statut.
+ * À la première validation, génère le reçu PDF, l'envoie par email,
+ * le rend disponible sur la plateforme et marque `receipt_sent_at`.
+ */
+async function handleOrderStatusChange(
+  admin: SupabaseClient,
+  orderId: string,
+  status: string
+): Promise<void> {
+  const { data: row } = await admin.from("orders").select("*").eq("id", orderId).maybeSingle();
+  if (!row) return;
+
+  const emailOrder = toEmailOrder(row as Record<string, unknown>);
+  const userId = row.user_id ? String(row.user_id) : null;
+
+  try {
+    await sendOrderStatusEmail(emailOrder, status);
+  } catch {
+    // Email non bloquant.
+  }
+
+  try {
+    await notifyOrderStatus(
+      admin,
+      {
+        id: orderId,
+        userId,
+        total: Number(row.total) || 0,
+        advance: Number(row.advance) || 0,
+        remaining: Number(row.remaining) || 0,
+        status,
+      },
+      status
+    );
+  } catch {
+    // Notification plateforme non bloquante.
+  }
+
+  if (!VALIDATED_STATUSES.has(status)) return;
+  if (row.receipt_sent_at) return;
+
+  try {
+    const pdf = await buildReceiptPdf(toReceiptOrder(row as Record<string, unknown>));
+    const base64 = Buffer.from(pdf).toString("base64");
+    await sendOrderReceiptEmail(emailOrder, base64);
+
+    const { error } = await admin
+      .from("orders")
+      .update({ receipt_sent_at: new Date().toISOString() })
+      .eq("id", orderId);
+    if (error) {
+      console.warn("[receipt] receipt_sent_at non enregistré:", error.message);
+    }
+
+    await notifyOrderReceipt(admin, {
+      id: orderId,
+      userId,
+      total: Number(row.total) || 0,
+      advance: Number(row.advance) || 0,
+      remaining: Number(row.remaining) || 0,
+      status,
+    });
+  } catch (error) {
+    console.warn(
+      "[receipt] génération impossible:",
+      error instanceof Error ? error.message : error
+    );
+  }
 }
 
 export async function GET(request: Request) {
@@ -266,14 +362,7 @@ export async function PATCH(request: Request) {
       const { error } = await guard.admin.from("orders").update({ status: value }).eq("id", id);
       if (error) return Response.json({ error: "Mise à jour impossible." }, { status: 500 });
 
-      const { data: order } = await guard.admin.from("orders").select("*").eq("id", id).maybeSingle();
-      if (order) {
-        try {
-          await sendOrderStatusEmail(toEmailOrder(order as Record<string, unknown>), value);
-        } catch {
-          // La notification ne doit jamais faire échouer la mise à jour.
-        }
-      }
+      await handleOrderStatusChange(guard.admin, id, value);
       return Response.json({ ok: true, id, field, value });
     }
     if (field === "payment_status") {

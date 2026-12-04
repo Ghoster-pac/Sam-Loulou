@@ -60,9 +60,19 @@ function mapProduct(raw: RawProduct): Product {
     .map((price) => num(price.amount))
     .filter((amount) => amount > 0);
 
-  const inventory = variants
+  // Les produits du back-office sont créés avec `manage_inventory: false` et le
+  // stock réel est stocké dans `metadata.stock`. Medusa renvoie malgré tout
+  // `inventory_quantity: 0` pour ces variantes : on ne doit donc l'utiliser que
+  // pour les variantes qui gèrent réellement leur inventaire.
+  const managedInventory = variants
+    .filter((variant) => variant.manage_inventory !== false)
     .map((variant) => (typeof variant.inventory_quantity === "number" ? variant.inventory_quantity : null))
     .filter((value): value is number => value !== null);
+  const hasMetadataStock =
+    metadata.stock !== null && metadata.stock !== undefined && metadata.stock !== "";
+  const stock = hasMetadataStock
+    ? Math.max(0, Math.round(num(metadata.stock)))
+    : managedInventory.reduce((sum, value) => sum + value, 0);
 
   const images = (Array.isArray(raw.images) ? raw.images as RawProduct[] : [])
     .map((image) => text(image.url))
@@ -82,7 +92,7 @@ function mapProduct(raw: RawProduct): Product {
     currency: "XOF",
     rating: num(metadata.rating, 4.5),
     reviews: num(metadata.reviews),
-    stock: inventory.length ? inventory.reduce((sum, value) => sum + value, 0) : num(metadata.stock),
+    stock,
     colors: Array.from(new Set(colors)),
     sizes: Array.from(new Set(sizes)),
     occasion: list(metadata.occasion),

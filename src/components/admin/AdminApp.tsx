@@ -18,6 +18,7 @@ import {
   type SeasonRuleType,
 } from "@/lib/seasons";
 import { supabase } from "@/lib/supabase";
+import { NotificationBell } from "@/components/NotificationBell";
 import { ProductEditor } from "./ProductEditor";
 
 type Section =
@@ -625,6 +626,7 @@ function AdminDashboard({ user, signOut, section }: { user: AdminUser; signOut: 
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <NotificationBell inverse />
               <Link href="/" className="rounded-full border border-white/35 px-3 py-2 text-xs font-semibold hover:bg-white/10">
                 Voir la boutique
               </Link>
@@ -1302,6 +1304,33 @@ function OrdersPanel({ data, onUpdate }: { data: AdminData; onUpdate: (order: Ad
                   ))}
                 </div>
               )}
+
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void onUpdate(order, "status", "Avance reçue")}
+                  disabled={order.status === "Avance reçue" || order.status === "En préparation" || order.status === "Expédiée" || order.status === "Livrée"}
+                  className="rounded-full bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
+                >
+                  ✓ Valider
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void onUpdate(order, "status", "Expédiée")}
+                  disabled={order.status === "Expédiée" || order.status === "Livrée" || order.status === "Annulée"}
+                  className="rounded-full border border-[var(--line)] bg-white px-3 py-1.5 text-xs font-semibold text-[var(--text)] disabled:opacity-40"
+                >
+                  Expédier
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void onUpdate(order, "status", "Annulée")}
+                  disabled={order.status === "Annulée" || order.status === "Livrée"}
+                  className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 disabled:opacity-40"
+                >
+                  ✕ Rejeter / Annuler
+                </button>
+              </div>
 
               <div className="mt-3 grid gap-2 sm:grid-cols-2">
                 <Field label="Statut de la commande">

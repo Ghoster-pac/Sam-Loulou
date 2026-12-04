@@ -10,7 +10,6 @@ import { imageSrc } from "@/lib/images";
 export default function Home() {
   const { products } = useProducts();
   const nouveautes = products.filter(p => p.isNew).slice(0, 8);
-  const tendances = products.filter(p => p.isTrending).slice(0, 8);
   const promos = products.filter(p => p.oldPrice).slice(0, 4);
   const hero = products[0];
   const heroImg = imageSrc(hero?.images?.[0]);
@@ -57,17 +56,6 @@ export default function Home() {
 
       <SeasonShowcase />
 
-      <section className="container-shell py-10 grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {[
-          ["Livraison rapide","Partout en Côte d'Ivoire"],
-          ["Paiement Mobile Money","Orange, MTN, Moov"],
-          ["Sélection tendance","Élégance & qualité"],
-          ["Support réactif","WhatsApp & conseillère IA"],
-        ].map(([t,d])=> (
-          <div key={t} className="card-surface p-5"><div className="font-semibold">{t}</div><div className="text-sm text-[var(--muted)] mt-1">{d}</div></div>
-        ))}
-      </section>
-
       <section className="container-shell section-pad">
         <div className="flex items-end justify-between gap-4 mb-8">
           <div><div className="eyebrow">Collections</div><h2 className="title-display text-4xl sm:text-5xl mt-2">Trouvez votre style</h2></div>
@@ -96,15 +84,6 @@ export default function Home() {
           <Link href="/catalogue?sort=new" className="btn-secondary">Voir plus</Link>
         </div>
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">{nouveautes.map(p => <ProductCard key={p.id} product={p} />)}</div>
-      </section>
-
-      <section className="bg-[var(--bg-soft)]">
-        <div className="container-shell section-pad">
-          <div className="flex items-end justify-between gap-4 mb-8">
-            <div><div className="eyebrow">Tendances</div><h2 className="title-display text-4xl sm:text-5xl mt-2">Les plus aimés</h2></div>
-          </div>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">{tendances.map(p => <ProductCard key={p.id} product={p} />)}</div>
-        </div>
       </section>
 
       <section className="container-shell section-pad">

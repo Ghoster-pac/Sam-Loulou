@@ -8,6 +8,7 @@ import { getSeasons } from "@/lib/seasons-server";
 import { resolvePromo } from "@/lib/promos";
 import { setMedusaStock } from "@/lib/medusa-admin";
 import { sendOrderEmails, type OrderEmailItem } from "@/lib/order-email";
+import { notifyOrderCreated } from "@/lib/notifications";
 
 export type RequestedItem = {
   id?: string;
@@ -165,6 +166,22 @@ export async function createOrder(
     return { ok: false, status: 400, error: "Choisissez un moyen de paiement Mobile Money." };
   }
 
+  // Une cliente peut commander sans être connectée : on rattache la commande
+  // à son compte existant via l'email pour qu'elle reçoive les notifications.
+  let userId = user?.id ?? null;
+  if (!userId && email) {
+    try {
+      const { data: profile } = await admin
+        .from("profiles")
+        .select("id")
+        .ilike("email", email)
+        .maybeSingle();
+      if (profile?.id) userId = String(profile.id);
+    } catch {
+      // Aucun compte connu : la commande reste une commande invitée.
+    }
+  }
+
   const requested = Array.isArray(input.items) ? input.items.slice(0, 60) : [];
   if (!requested.length) {
     return { ok: false, status: 400, error: "Votre panier est vide." };
@@ -253,7 +270,7 @@ export async function createOrder(
 
   const { error: insertError } = await admin.from("orders").insert({
     id,
-    user_id: user?.id ?? null,
+    user_id: userId,
     customer_name: name,
     customer_phone: phone,
     customer_email: email || null,
@@ -338,6 +355,24 @@ export async function createOrder(
     emailSent = result.sent > 0;
   } catch {
     emailSent = false;
+  }
+
+  // Notification plateforme : confirmation cliente + alerte des administrateurs.
+  try {
+    await notifyOrderCreated(admin, {
+      id,
+      userId,
+      customerName: name,
+      customerEmail: email || null,
+      city,
+      commune,
+      total,
+      advance,
+      remaining,
+      status: "En attente d'avance",
+    });
+  } catch {
+    // Une notification ne doit jamais faire échouer la commande.
   }
 
   return {

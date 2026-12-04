@@ -28,8 +28,12 @@ function pickPrice(variants: HttpTypes.StoreProductVariant[]): number {
 }
 
 function pickStock(variants: HttpTypes.StoreProductVariant[]): number | null {
+  // Ignore les variantes qui ne gèrent pas leur inventaire : Medusa renvoie
+  // `inventory_quantity: 0` pour elles, ce qui provoquait de fausses ruptures.
   const managed = variants.filter(
-    (variant) => typeof variant.inventory_quantity === "number"
+    (variant) =>
+      variant.manage_inventory !== false &&
+      typeof variant.inventory_quantity === "number"
   );
   if (!managed.length) return null;
   return managed.reduce(
@@ -76,7 +80,13 @@ export function medusaProductToProduct(product: HttpTypes.StoreProduct): Product
   const price = calculatedPrice > 0 ? calculatedPrice : metadataPrice;
 
   const variantStock = pickStock(variants);
-  const stock = variantStock !== null ? variantStock : number(metadata.stock, 0);
+  const metadataStock = metadata.stock;
+  const hasMetadataStock =
+    metadataStock !== null && metadataStock !== undefined && metadataStock !== "";
+  // `metadata.stock` est la source de vérité du back-office Chez Loulou.
+  const stock = hasMetadataStock
+    ? Math.max(0, Math.round(number(metadataStock, 0)))
+    : (variantStock ?? 0);
 
   const oldPriceRaw = metadata.old_price;
   const oldPrice =

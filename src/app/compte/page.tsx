@@ -5,6 +5,8 @@ import { useStore } from "@/context/StoreContext";
 import { formatPrice } from "@/data/catalog";
 import { loyaltyTier, site } from "@/lib/site";
 import { supabase } from "@/lib/supabase";
+import { useNotifications } from "@/lib/use-notifications";
+import { FeaturedCarousel } from "@/components/FeaturedCarousel";
 import Link from "next/link";
 
 type LoyaltyAccount = { points: number; lifetimePoints: number; updatedAt: string };
@@ -32,8 +34,52 @@ function CompteInner() {
   const [resetMessage, setResetMessage] = useState("");
   const [requestBusy, setRequestBusy] = useState(false);
   const [requestMessage, setRequestMessage] = useState("");
+  const [receiptBusy, setReceiptBusy] = useState("");
+  const [receiptError, setReceiptError] = useState("");
+  const {
+    items: notifications,
+    unread: unreadNotifications,
+    enabled: notificationsEnabled,
+    markRead,
+    markAllRead,
+  } = useNotifications();
 
   useEffect(() => { void refreshOrders(); }, [refreshOrders]);
+
+  async function downloadReceipt(orderId: string) {
+    if (!supabase) return;
+    setReceiptError("");
+    setReceiptBusy(orderId);
+    try {
+      const { data } = await supabase.auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) {
+        setReceiptError("Reconnectez-vous pour télécharger votre reçu.");
+        return;
+      }
+      const response = await fetch(`/api/orders/${encodeURIComponent(orderId)}/receipt`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        setReceiptError("Le reçu n'est pas encore disponible. Réessayez dans un instant.");
+        return;
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `recu-${orderId}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      setReceiptError("Téléchargement impossible pour le moment.");
+    } finally {
+      setReceiptBusy("");
+    }
+  }
 
   useEffect(() => {
     if (!supabase || !user) return;
@@ -232,12 +278,85 @@ function CompteInner() {
       {resetPanel && <div className="mb-6">{resetPanel}</div>}
       {confirmed && <div className="mb-6 p-4 rounded-xl bg-green-50 border border-green-200 text-green-800">Email confirmé avec succès. Bienvenue chez Chez Loulou ✨</div>}
       {newOrder && <div className="mb-6 p-4 rounded-xl bg-green-50 border border-green-200 text-green-800">Commande {newOrder} confirmée ! Vous recevrez une notification de suivi.</div>}
+      <section className="mb-8">
+        <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
+          <div>
+            <div className="eyebrow">Sélection</div>
+            <h2 className="title-display text-3xl mt-1">Articles mis en avant</h2>
+          </div>
+          <Link href="/catalogue" className="text-sm font-semibold text-[var(--bordeaux)] underline">
+            Voir tout le catalogue
+          </Link>
+        </div>
+        <FeaturedCarousel />
+      </section>
       <div className="grid md:grid-cols-3 gap-4 mb-8">
         {[
           ["Commandes", String(orders.length)],
           ["Fidélité", `${loyalty?.points || 0} pts`],
           ["Niveau", loyalty ? loyaltyTier(loyalty.lifetimePoints) : "Bronze"],
         ].map(([k,v])=> <div key={k} className="card-surface p-5"><div className="text-sm text-[var(--muted)]">{k}</div><div className="text-2xl font-bold mt-1">{v}</div></div>)}
+      </div>
+      <div className="card-surface p-6 mb-8">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <h2 className="font-semibold text-xl">
+            Mes notifications {unreadNotifications > 0 && <span className="ml-2 badge bg-[var(--rose-deep)] text-white">{unreadNotifications}</span>}
+          </h2>
+          {unreadNotifications > 0 && (
+            <button type="button" onClick={() => void markAllRead()} className="text-xs font-semibold text-[var(--bordeaux)] underline">
+              Tout marquer comme lu
+            </button>
+          )}
+        </div>
+        {!notificationsEnabled ? (
+          <p className="text-sm text-[var(--muted)]">Les notifications seront disponibles dès la configuration de la base.</p>
+        ) : notifications.length === 0 ? (
+          <p className="text-sm text-[var(--muted)]">Aucune notification pour le moment.</p>
+        ) : (
+          <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+            {notifications.slice(0, 12).map((item) => (
+              <div
+                key={item.id}
+                className={`rounded-xl border border-[var(--line)] p-3 ${item.readAt ? "" : "bg-[#fdf4ef]"}`}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <p className="text-sm font-semibold">{item.title}</p>
+                  <span className="text-[10px] text-[var(--muted)]">
+                    {new Date(item.createdAt).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}
+                  </span>
+                </div>
+                {item.message && <p className="text-xs text-[var(--muted)] mt-1 leading-relaxed">{item.message}</p>}
+                <div className="flex flex-wrap gap-3 mt-2">
+                  {item.link && (
+                    <Link
+                      href={item.link}
+                      onClick={() => { if (!item.readAt) void markRead(item.id); }}
+                      className="text-xs font-semibold text-[var(--bordeaux)] underline"
+                    >
+                      Voir le détail
+                    </Link>
+                  )}
+                  {item.type === "order_receipt" && item.orderId && (
+                    <button
+                      type="button"
+                      onClick={() => void downloadReceipt(item.orderId as string)}
+                      disabled={receiptBusy === item.orderId}
+                      className="text-xs font-semibold text-[var(--bordeaux)] underline disabled:opacity-60"
+                    >
+                      {receiptBusy === item.orderId ? "Préparation…" : "Télécharger le reçu PDF"}
+                    </button>
+                  )}
+                  {!item.readAt && (
+                    <button type="button" onClick={() => void markRead(item.id)} className="text-xs text-[var(--muted)] underline">
+                      Marquer comme lu
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {receiptError && <p className="mt-3 text-xs text-red-600">{receiptError}</p>}
       </div>
       <div className="grid lg:grid-cols-2 gap-6">
         <div className="card-surface p-6">
@@ -261,6 +380,16 @@ function CompteInner() {
                     <div className="text-xs text-[var(--muted)] mt-2">{o.items.slice(0, 3).map(i => `${i.name} ×${i.qty}`).join(", ")}</div>
                   )}
                   <div className="text-xs text-[var(--muted)] mt-2">Avance {formatPrice(o.advance)} • Reste {formatPrice(o.remaining)}</div>
+                  {/Avance reçue|En préparation|Expédiée|Livrée/.test(o.status) && (
+                    <button
+                      type="button"
+                      onClick={() => void downloadReceipt(o.id)}
+                      disabled={receiptBusy === o.id}
+                      className="mt-3 text-xs font-semibold text-[var(--bordeaux)] underline disabled:opacity-60"
+                    >
+                      {receiptBusy === o.id ? "Préparation du reçu…" : "Télécharger mon reçu PDF"}
+                    </button>
+                  )}
                 </div>
               );
             })}</div>

@@ -61,3 +61,25 @@ button { font: inherit; }
 .badge { display:inline-flex; align-items:center; padding:.35rem .7rem; border-radius:999px; font-size:.72rem; font-weight:700; letter-spacing:.03em; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: #dccac0; border-radius: 999px; }
+
+/* Défilement fluide des articles mis en avant (tableau de bord cliente). */
+.featured-marquee {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent);
+}
+.featured-track {
+  display: flex;
+  gap: 1rem;
+  width: max-content;
+  animation: featured-scroll 42s linear infinite;
+}
+.featured-marquee:hover .featured-track { animation-play-state: paused; }
+.featured-marquee:focus-within .featured-track { animation-play-state: paused; }
+@keyframes featured-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .featured-track { animation: none; overflow-x: auto; }
+}

@@ -150,11 +150,14 @@ function buildText(order: OrderEmailPayload, heading: string, intro: string): st
   ].filter(Boolean).join("\n");
 }
 
+type SendAttachment = { content: string; name: string };
+
 type SendInput = {
   to: Array<{ email: string; name: string }>;
   subject: string;
   html: string;
   text: string;
+  attachments?: SendAttachment[];
 };
 
 const RETRY_DELAYS_MS = [0, 400];
@@ -178,6 +181,7 @@ async function sendBrevo(input: SendInput): Promise<boolean> {
           subject: input.subject,
           htmlContent: input.html,
           textContent: input.text,
+          ...(input.attachments?.length ? { attachment: input.attachments } : {}),
         }),
         signal: AbortSignal.timeout(20000),
       });
@@ -285,6 +289,55 @@ export async function sendOrderStatusEmail(
         subject: `Commande ${order.id} → ${status}`,
         html: buildAdminHtml(order, `Mise à jour : ${status}`),
         text: buildText(order, `Mise à jour : ${status}`, `La commande ${order.id} est passée au statut « ${status} ».`),
+      })
+    );
+  }
+
+  const results = await Promise.allSettled(tasks);
+  return {
+    sent: results.filter(r => r.status === "fulfilled" && r.value).length,
+    failed: results.filter(r => r.status === "rejected" || (r.status === "fulfilled" && !r.value)).length,
+  };
+}
+
+/**
+ * Envoie le reçu PDF de la commande validée à la cliente, avec copie boutique.
+ * `pdfBase64` provient de `buildReceiptPdf` (pdf-lib).
+ */
+export async function sendOrderReceiptEmail(
+  order: OrderEmailPayload,
+  pdfBase64: string
+): Promise<{ sent: number; failed: number; skipped?: boolean }> {
+  if (!process.env.BREVO_API_KEY) return { sent: 0, failed: 0, skipped: true };
+
+  const fileName = `recu-${order.id || "commande"}.pdf`;
+  const attachments: SendAttachment[] = [{ content: pdfBase64, name: fileName }];
+  const tasks: Array<Promise<boolean>> = [];
+
+  const intro =
+    "Votre commande a été validée. Vous trouverez ci-joint votre reçu PDF officiel, également disponible dans votre espace cliente.";
+
+  if (order.customerEmail) {
+    tasks.push(
+      sendBrevo({
+        to: [{ email: order.customerEmail, name: order.customerName || "Cliente" }],
+        subject: `Votre reçu ${order.id} — ${site.name}`,
+        html: buildCustomerHtml(order, `Reçu de commande ${order.id}`, intro),
+        text: buildText(order, `Reçu de commande ${order.id}`, intro),
+        attachments,
+      })
+    );
+  }
+
+  const admins = adminRecipients();
+  if (admins.length) {
+    tasks.push(
+      sendBrevo({
+        to: admins,
+        subject: `Reçu ${order.id} envoyé à la cliente`,
+        html: buildAdminHtml(order, "Reçu de commande validée"),
+        text: buildText(order, "Reçu de commande validée", `Le reçu PDF de la commande ${order.id} a été généré.`),
+        attachments,
       })
     );
   }
