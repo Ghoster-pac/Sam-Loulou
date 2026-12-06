@@ -38,6 +38,7 @@ export type OrderInput = {
 
 export type OrderItem = {
   id: string;
+  slug?: string;
   name: string;
   price: number;
   qty: number;
@@ -198,6 +199,7 @@ export async function createOrder(
     }
     items.push({
       id: product.id,
+      slug: product.slug,
       name: product.name,
       price: product.price,
       qty,

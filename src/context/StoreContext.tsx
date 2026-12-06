@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 export type CartItem = { product: Product; quantity: number; size: string; color: string };
 export type OrderItem = {
   id?: string;
+  slug?: string;
   name: string;
   price: number;
   qty: number;

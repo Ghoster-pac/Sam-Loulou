@@ -61,3 +61,25 @@ export async function setMedusaStock(productId: string, stock: number): Promise<
   );
   return updated.ok;
 }
+
+/**
+ * Ajoute (ou retire) une quantité au stock Medusa. Utilisé pour rendre le
+ * stock lors d'une annulation/remboursement. Ne touche pas aux produits dont
+ * le stock n'est pas piloté par `metadata.stock`.
+ */
+export async function adjustMedusaStock(productId: string, delta: number): Promise<boolean> {
+  if (!productId.startsWith("prod_")) return false;
+  const amount = Math.round(delta);
+  if (!amount) return false;
+  const current = await medusaAdminFetch<{ product?: AdminProduct }>(
+    `/admin/products/${encodeURIComponent(productId)}?fields=+metadata`,
+    { timeoutMs: 8000 }
+  );
+  if (!current.ok || !current.data.product) return false;
+  const metadata = current.data.product.metadata || {};
+  if (metadata.stock === null || metadata.stock === undefined || metadata.stock === "") {
+    return false;
+  }
+  const currentStock = Math.max(0, Math.round(Number(metadata.stock) || 0));
+  return setMedusaStock(productId, currentStock + amount);
+}

@@ -8,6 +8,7 @@ import {
 } from "@/lib/order-email";
 import { buildReceiptPdf, type ReceiptOrder } from "@/lib/receipt";
 import { notifyOrderReceipt, notifyOrderStatus } from "@/lib/notifications";
+import { adjustMedusaStock } from "@/lib/medusa-admin";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 /** Statuts qui valident la commande et déclenchent l'émission du reçu PDF. */
@@ -136,6 +137,27 @@ async function issueReceiptIfEligible(
       error instanceof Error ? error.message : error
     );
   }
+}
+
+/**
+ * Rend le stock Medusa des articles d'une commande clôturée. Le trigger SQL
+ * restaure déjà le miroir Supabase ; Medusa doit être remis à jour séparément
+ * (produits miroités comme produits Medusa uniquement). Best-effort.
+ */
+async function restoreMedusaStock(items: unknown): Promise<void> {
+  if (!Array.isArray(items)) return;
+  await Promise.allSettled(
+    items.map(async (raw) => {
+      const item = raw as Record<string, unknown>;
+      const id = String(item.id ?? "");
+      const qty = Math.max(0, Math.floor(Number(item.qty) || 0));
+      if (!id || qty <= 0) return;
+      const ok = await adjustMedusaStock(id, qty);
+      if (!ok && id.startsWith("prod_")) {
+        console.warn("[stock] restauration Medusa impossible pour", id);
+      }
+    })
+  );
 }
 
 /**
@@ -441,6 +463,11 @@ export async function PATCH(request: Request) {
         if (!updated || updated.length === 0) {
           // Une action concurrente a déjà modifié la commande.
           return Response.json({ ok: true, id, field, value, unchanged: true });
+        }
+
+        const closed = (status: string) => status === "Annulée" || status === "Remboursée";
+        if (closed(value) && !closed(currentStatus)) {
+          await restoreMedusaStock(current.items);
         }
 
         await handleOrderStatusChange(guard.admin, id, value);
