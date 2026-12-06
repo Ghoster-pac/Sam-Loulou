@@ -40,6 +40,16 @@ export function SeasonShowcase() {
   const active = payload?.active;
   const upcoming = payload?.upcoming;
   const season = active || upcoming?.season;
+
+  // Réserve la hauteur pendant le chargement pour éviter un décalage visuel.
+  if (!payload) {
+    return (
+      <section className="container-shell pt-6" aria-hidden="true">
+        <div className="h-36 sm:h-32 rounded-2xl bg-[var(--bg-soft)] animate-pulse" />
+      </section>
+    );
+  }
+
   if (!season) return null;
 
   const isUpcoming = !active && Boolean(upcoming);
