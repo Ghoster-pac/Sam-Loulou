@@ -6,7 +6,6 @@ import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { ChatWidget } from "@/components/ChatWidget";
 import { Suspense } from "react";
-import { SeasonBanner } from "@/components/SeasonBanner";
 import { AnalyticsTracker } from "@/components/AnalyticsTracker";
 import { site } from "@/lib/site";
 
@@ -92,7 +91,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         </a>
         <ProductsProvider>
           <StoreProvider>
-            <SeasonBanner />
             <Header />
             <main id="contenu">{children}</main>
             <Footer />
