@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { buildReceiptPdf, type ReceiptOrder } from "@/lib/receipt";
-import { adminEmailList } from "@/lib/admin-server";
 
 function serviceClient(): SupabaseClient | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -55,14 +54,11 @@ export async function GET(
   const { data: order, error } = await client.from("orders").select("*").eq("id", orderId).maybeSingle();
   if (error || !order) return NextResponse.json({ error: "Commande introuvable." }, { status: 404 });
 
-  const isOwner = order.user_id && String(order.user_id) === user.id;
-  const isAdmin =
-    (user.email && adminEmailList().includes(user.email.toLowerCase())) ||
-    String((order as { user_id?: string }).user_id || "") === user.id;
+  const isOwner = Boolean(order.user_id) && String(order.user_id) === user.id;
 
-  let allowed = Boolean(isOwner) || Boolean(isAdmin);
+  let allowed = isOwner;
   if (!allowed) {
-    // Dernier contrôle : rôle admin en base.
+    // Seul le rôle admin en base autorise l'accès aux reçus des autres.
     const { data: profile } = await client
       .from("profiles")
       .select("role")

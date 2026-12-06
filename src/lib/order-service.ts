@@ -146,6 +146,7 @@ export async function createOrder(
   if (!admin) {
     return { ok: false, status: 500, error: "Le service de commande n'est pas configuré." };
   }
+  const db = admin;
 
   const customer = input.customer || {};
   const name = cleanText(customer.name, 120);
@@ -166,21 +167,11 @@ export async function createOrder(
     return { ok: false, status: 400, error: "Choisissez un moyen de paiement Mobile Money." };
   }
 
-  // Une cliente peut commander sans être connectée : on rattache la commande
-  // à son compte existant via l'email pour qu'elle reçoive les notifications.
-  let userId = user?.id ?? null;
-  if (!userId && email) {
-    try {
-      const { data: profile } = await admin
-        .from("profiles")
-        .select("id")
-        .ilike("email", email)
-        .maybeSingle();
-      if (profile?.id) userId = String(profile.id);
-    } catch {
-      // Aucun compte connu : la commande reste une commande invitée.
-    }
-  }
+  // Ne jamais rattacher une commande invitée à un compte via un email saisi
+  // librement : cela permettrait à n'importe qui de créer une commande dans
+  // l'historique d'une autre personne. Les commandes invitées restent liées
+  // uniquement par leur email de contact et leur numéro de suivi.
+  const userId = user?.id ?? null;
 
   const requested = Array.isArray(input.items) ? input.items.slice(0, 60) : [];
   if (!requested.length) {
@@ -268,6 +259,99 @@ export async function createOrder(
   const id = `CL-${Date.now().toString(36).toUpperCase()}${randomUUID().slice(0, 4).toUpperCase()}`;
   const now = new Date().toISOString();
 
+  // -------------------------------------------------------------------
+  // Réservation du stock AVANT l'insertion de la commande.
+  // Les lignes d'un même produit sont agrégées pour éviter de valider
+  // deux fois la même quantité contre un stock lu une seule fois.
+  // -------------------------------------------------------------------
+  type ReservedLine = {
+    id: string;
+    slug: string;
+    name: string;
+    qty: number;
+    snapshot: number;
+    mode: "supabase" | "medusa" | "fallback";
+  };
+
+  const grouped = new Map<string, { id: string; slug: string; name: string; qty: number; snapshot: number }>();
+  for (const item of items) {
+    const product = findProduct(catalog, { id: item.id, name: item.name });
+    if (!product) continue;
+    const existing = grouped.get(product.id);
+    if (existing) existing.qty += item.qty;
+    else grouped.set(product.id, {
+      id: product.id,
+      slug: product.slug,
+      name: product.name,
+      qty: item.qty,
+      snapshot: product.stock,
+    });
+  }
+
+  const reserved: ReservedLine[] = [];
+
+  async function compensateStock(): Promise<void> {
+    await Promise.allSettled(
+      reserved.map(async (line) => {
+        if (line.mode !== "medusa") {
+          const { error } = await db.rpc("restore_product_stock", {
+            p_id: line.id,
+            p_slug: line.slug,
+            p_qty: line.qty,
+          });
+          if (error) {
+            // Migration absente : repli sur la valeur d'origine.
+            await db.from("products").update({ stock: line.snapshot }).or(`id.eq.${line.id},slug.eq.${line.slug}`);
+          }
+        }
+        await setMedusaStock(line.id, line.snapshot);
+      })
+    );
+  }
+
+  async function reserveStock(): Promise<string | null> {
+    for (const line of grouped.values()) {
+      const { data, error } = await db.rpc("decrement_product_stock", {
+        p_id: line.id,
+        p_slug: line.slug,
+        p_qty: line.qty,
+      });
+
+      if (error) {
+        // RPC pas encore déployée : on conserve l'ancien comportement.
+        const next = Math.max(0, line.snapshot - line.qty);
+        await db.from("products").update({ stock: next }).or(`id.eq.${line.id},slug.eq.${line.slug}`);
+        await setMedusaStock(line.id, next);
+        reserved.push({ ...line, mode: "fallback" });
+        continue;
+      }
+
+      const newStock = typeof data === "number" ? data : -1;
+
+      if (newStock === -2) {
+        await compensateStock();
+        return `Il ne reste plus assez de « ${line.name} » en stock.`;
+      }
+
+      if (newStock >= 0) {
+        reserved.push({ ...line, mode: "supabase" });
+        await setMedusaStock(line.id, newStock);
+        continue;
+      }
+
+      // -1 : produit absent du miroir Supabase (catalogue Medusa uniquement).
+      const next = Math.max(0, line.snapshot - line.qty);
+      reserved.push({ ...line, mode: "medusa" });
+      await setMedusaStock(line.id, next);
+    }
+    return null;
+  }
+
+  const stockError = await reserveStock();
+  if (stockError) {
+    return { ok: false, status: 409, error: stockError };
+  }
+
   const { error: insertError } = await admin.from("orders").insert({
     id,
     user_id: userId,
@@ -291,6 +375,7 @@ export async function createOrder(
   });
 
   if (insertError) {
+    await compensateStock();
     return { ok: false, status: 500, error: "Impossible d'enregistrer la commande. Réessayez ou contactez-nous sur WhatsApp." };
   }
 
@@ -298,30 +383,35 @@ export async function createOrder(
 
   if (loyaltyPoints > 0 && token) {
     const asUser = userClient(token);
-    const { data: redeemed, error: redeemError } = asUser
-      ? await asUser.rpc("redeem_loyalty_points", {
+    let redeemed: boolean | null = null;
+    let redeemError: unknown = null;
+
+    if (asUser) {
+      // Version durcie : trace l'order_id pour empêcher une double
+      // utilisation. Si la migration n'est pas encore appliquée, on
+      // retombe sur l'ancienne signature à deux arguments.
+      const first = await asUser.rpc("redeem_loyalty_points", {
+        p_points: loyaltyPoints,
+        p_reason: `Commande ${id}`,
+        p_order_id: id,
+      });
+      redeemed = first.data === true;
+      redeemError = first.error;
+
+      if (first.error) {
+        const legacy = await asUser.rpc("redeem_loyalty_points", {
           p_points: loyaltyPoints,
           p_reason: `Commande ${id}`,
-        })
-      : { data: false, error: null };
+        });
+        redeemed = legacy.data === true;
+        redeemError = legacy.error;
+      }
+    }
+
     if (redeemError || redeemed !== true) {
       warning = "Vos points fidélité n'ont pas pu être déduits. Contactez-nous sur WhatsApp.";
     }
   }
-
-  // Décrément du stock : Supabase (miroir) puis Medusa, sans bloquer la commande.
-  await Promise.allSettled(
-    items.map(async (item) => {
-      const product = findProduct(catalog, { id: item.id, name: item.name });
-      if (!product) return;
-      const next = Math.max(0, product.stock - item.qty);
-      await admin
-        .from("products")
-        .update({ stock: next })
-        .or(`id.eq.${product.id},slug.eq.${product.slug}`);
-      await setMedusaStock(product.id, next);
-    })
-  );
 
   let emailSent = false;
   const emailItems: OrderEmailItem[] = items.map(({ name: itemName, price, qty, size, color }) => ({

@@ -1,5 +1,5 @@
 "use client";
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Product } from "@/data/catalog";
 import { supabase } from "@/lib/supabase";
 
@@ -86,6 +86,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [hydrated, setHydrated] = useState(false);
+  const lastUserId = useRef<string | null>(null);
 
   useEffect(() => {
     const raw = typeof window !== "undefined" ? window.localStorage.getItem("chezloulou-store") : null;
@@ -93,7 +94,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       try {
         if (raw) {
           const p = JSON.parse(raw);
-          setCart(p.cart || []); setWishlist(p.wishlist || []); setOrders(p.orders || []);
+          // Ne jamais restaurer user/orders depuis le stockage local :
+          // ces données personnelles ne doivent pas survivre à la session.
+          setCart(Array.isArray(p.cart) ? p.cart : []);
+          setWishlist(Array.isArray(p.wishlist) ? p.wishlist : []);
         }
       } catch {
         // Stockage local illisible : on repart d'un panier vide.
@@ -102,10 +106,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (supabase) {
       supabase.auth.getSession().then(({ data }) => {
         const u = data.session?.user;
-        if (u) setUser({ id: u.id, email: u.email || "", name: (u.user_metadata?.full_name as string) || u.email?.split("@")[0] || "Cliente", phone: (u.user_metadata?.phone as string) });
+        if (u) {
+          lastUserId.current = u.id;
+          setUser({ id: u.id, email: u.email || "", name: (u.user_metadata?.full_name as string) || u.email?.split("@")[0] || "Cliente", phone: (u.user_metadata?.phone as string) });
+        }
       });
       supabase.auth.onAuthStateChange((_event, session) => {
         const u = session?.user;
+        const nextId = u?.id ?? null;
+        // Changement de compte (connexion, déconnexion, autre cliente) :
+        // on vide immédiatement les commandes du compte précédent.
+        if (nextId !== lastUserId.current) setOrders([]);
+        lastUserId.current = nextId;
         setUser(u ? { id: u.id, email: u.email || "", name: (u.user_metadata?.full_name as string) || u.email?.split("@")[0] || "Cliente", phone: (u.user_metadata?.phone as string) } : null);
       });
     }
@@ -118,8 +130,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!hydrated) return;
-    localStorage.setItem("chezloulou-store", JSON.stringify({ cart, wishlist, user, orders }));
-  }, [cart, wishlist, user, orders, hydrated]);
+    // Seuls le panier et les favoris sont persistés. Aucune PII, aucune
+    // commande : un autre utilisateur du même appareil ne peut rien voir.
+    localStorage.setItem("chezloulou-store", JSON.stringify({ cart, wishlist }));
+  }, [cart, wishlist, hydrated]);
 
   const refreshOrders = useCallback(async () => {
     if (!supabase || !user) return;
@@ -130,11 +144,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       .order("created_at", { ascending: false });
     if (error || !Array.isArray(data)) return;
     const remote = data.map(r => rowToOrder(r as Record<string, unknown>));
-    setOrders(prev => {
-      const merged = new Map(prev.map(o => [o.id, o]));
-      remote.forEach(o => merged.set(o.id, o));
-      return Array.from(merged.values()).sort((a, b) => b.date.localeCompare(a.date));
-    });
+    // Remplacement, pas fusion : on ne garde jamais les commandes d'un
+    // autre compte ni un cache local obsolète.
+    setOrders(remote);
   }, [user]);
 
   useEffect(() => {
@@ -143,15 +155,27 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [refreshOrders]);
 
   const addToCart: StoreCtx["addToCart"] = (product, size, color, qty = 1) => {
+    const stock = Math.max(0, Math.floor(Number(product.stock) || 0));
+    if (stock <= 0) return;
+    const maxQty = Math.min(99, stock);
     setCart(prev => {
       const k = key({ product, size, color });
       const found = prev.find(i => key(i) === k);
-      if (found) return prev.map(i => key(i) === k ? { ...i, quantity: Math.min(99, i.quantity + qty) } : i);
-      return [...prev, { product, size, color, quantity: qty }];
+      if (found) {
+        return prev.map(i => key(i) === k
+          ? { ...i, quantity: Math.min(maxQty, i.quantity + Math.max(1, qty)) }
+          : i);
+      }
+      return [...prev, { product, size, color, quantity: Math.min(maxQty, Math.max(1, qty)) }];
     });
   };
   const removeFromCart: StoreCtx["removeFromCart"] = (id, size, color) => setCart(prev => prev.filter(i => !(i.product.id === id && i.size === size && i.color === color)));
-  const updateQty: StoreCtx["updateQty"] = (id, size, color, qty) => setCart(prev => prev.map(i => (i.product.id === id && i.size === size && i.color === color) ? { ...i, quantity: Math.max(1, qty) } : i));
+  const updateQty: StoreCtx["updateQty"] = (id, size, color, qty) => setCart(prev => prev.map(i => {
+    if (i.product.id !== id || i.size !== size || i.color !== color) return i;
+    const stock = Math.max(0, Math.floor(Number(i.product.stock) || 0));
+    const maxQty = Math.max(1, Math.min(99, stock));
+    return { ...i, quantity: Math.min(maxQty, Math.max(1, qty)) };
+  }));
   const clearCart = () => setCart([]);
   const toggleWishlist = (productId: string) => setWishlist(prev => prev.includes(productId) ? prev.filter(id => id !== productId) : [...prev, productId]);
   const cartCount = cart.reduce((s, i) => s + i.quantity, 0);
@@ -174,7 +198,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     });
     return error ? { error: error.message } : {};
   };
-  const logout = async () => { if (supabase) await supabase.auth.signOut(); setUser(null); };
+  const logout = async () => {
+    if (supabase) await supabase.auth.signOut();
+    setUser(null);
+    setOrders([]);
+    lastUserId.current = null;
+    // Panier et favoris restent, mais aucune commande ni donnée personnelle.
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("chezloulou-store", JSON.stringify({ cart, wishlist }));
+    }
+  };
 
   const placeOrder = useCallback(async (data: PlaceOrderInput): Promise<PlaceOrderResult> => {
     if (!cart.length) return { error: "Votre panier est vide." };

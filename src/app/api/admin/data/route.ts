@@ -39,6 +39,13 @@ const PAYMENT_STATUSES = new Set([
 
 const REVIEW_STATUSES = new Set(["En attente", "Approuvé", "Rejeté"]);
 
+/** Statuts de paiement qui autorisent la préparation et l'expédition. */
+const CONFIRMED_PAYMENTS = new Set(["Avance reçue", "Payée"]);
+
+function isPaymentConfirmed(row: Record<string, unknown>): boolean {
+  return CONFIRMED_PAYMENTS.has(String(row.payment_status || ""));
+}
+
 type ProfileRow = {
   id: string;
   email: string | null;
@@ -81,9 +88,58 @@ function toReceiptOrder(row: Record<string, unknown>): ReceiptOrder {
 }
 
 /**
- * Prévient la cliente (email + plateforme) à chaque changement de statut.
- * À la première validation, génère le reçu PDF, l'envoie par email,
- * le rend disponible sur la plateforme et marque `receipt_sent_at`.
+ * Émet le reçu PDF uniquement quand la commande est validée ET que le
+ * paiement est confirmé. `receipt_sent_at` n'est écrit qu'après un envoi
+ * réellement effectué (jamais si Brevo est absent ou échoue).
+ */
+async function issueReceiptIfEligible(
+  admin: SupabaseClient,
+  orderId: string,
+  row: Record<string, unknown>
+): Promise<void> {
+  if (!VALIDATED_STATUSES.has(String(row.status || ""))) return;
+  if (!isPaymentConfirmed(row)) return;
+  if (row.receipt_sent_at) return;
+
+  const emailOrder = toEmailOrder(row);
+  const userId = row.user_id ? String(row.user_id) : null;
+
+  try {
+    const pdf = await buildReceiptPdf(toReceiptOrder(row));
+    const base64 = Buffer.from(pdf).toString("base64");
+    const result = await sendOrderReceiptEmail(emailOrder, base64);
+
+    if (!result || result.skipped || result.sent === 0) {
+      console.warn("[receipt] reçu non envoyé, receipt_sent_at conservé à null", result);
+      return;
+    }
+
+    const { error } = await admin
+      .from("orders")
+      .update({ receipt_sent_at: new Date().toISOString() })
+      .eq("id", orderId);
+    if (error) {
+      console.warn("[receipt] receipt_sent_at non enregistré:", error.message);
+    }
+
+    await notifyOrderReceipt(admin, {
+      id: orderId,
+      userId,
+      total: Number(row.total) || 0,
+      advance: Number(row.advance) || 0,
+      remaining: Number(row.remaining) || 0,
+      status: String(row.status || ""),
+    });
+  } catch (error) {
+    console.warn(
+      "[receipt] génération impossible:",
+      error instanceof Error ? error.message : error
+    );
+  }
+}
+
+/**
+ * Prévient la cliente (email + plateforme) d'un vrai changement de statut.
  */
 async function handleOrderStatusChange(
   admin: SupabaseClient,
@@ -119,36 +175,7 @@ async function handleOrderStatusChange(
     // Notification plateforme non bloquante.
   }
 
-  if (!VALIDATED_STATUSES.has(status)) return;
-  if (row.receipt_sent_at) return;
-
-  try {
-    const pdf = await buildReceiptPdf(toReceiptOrder(row as Record<string, unknown>));
-    const base64 = Buffer.from(pdf).toString("base64");
-    await sendOrderReceiptEmail(emailOrder, base64);
-
-    const { error } = await admin
-      .from("orders")
-      .update({ receipt_sent_at: new Date().toISOString() })
-      .eq("id", orderId);
-    if (error) {
-      console.warn("[receipt] receipt_sent_at non enregistré:", error.message);
-    }
-
-    await notifyOrderReceipt(admin, {
-      id: orderId,
-      userId,
-      total: Number(row.total) || 0,
-      advance: Number(row.advance) || 0,
-      remaining: Number(row.remaining) || 0,
-      status,
-    });
-  } catch (error) {
-    console.warn(
-      "[receipt] génération impossible:",
-      error instanceof Error ? error.message : error
-    );
-  }
+  await issueReceiptIfEligible(admin, orderId, row as Record<string, unknown>);
 }
 
 export async function GET(request: Request) {
@@ -355,24 +382,114 @@ export async function PATCH(request: Request) {
 
   if (kind === "order") {
     const field = typeof body.field === "string" ? body.field : "";
-    if (field === "status") {
-      if (!ORDER_STATUSES.has(value)) {
-        return Response.json({ error: "Statut de commande invalide." }, { status: 400 });
-      }
-      const { error } = await guard.admin.from("orders").update({ status: value }).eq("id", id);
-      if (error) return Response.json({ error: "Mise à jour impossible." }, { status: 500 });
 
-      await handleOrderStatusChange(guard.admin, id, value);
-      return Response.json({ ok: true, id, field, value });
-    }
-    if (field === "payment_status") {
+    if (field === "status" || field === "payment_status") {
+      const { data: current, error: readError } = await guard.admin
+        .from("orders")
+        .select("*")
+        .eq("id", id)
+        .maybeSingle();
+
+      if (readError) return Response.json({ error: "Mise à jour impossible." }, { status: 500 });
+      if (!current) return Response.json({ error: "Commande introuvable." }, { status: 404 });
+
+      const currentStatus = String(current.status || "");
+      const currentPayment = String(current.payment_status || "En attente d'avance");
+
+      if (field === "status") {
+        if (!ORDER_STATUSES.has(value)) {
+          return Response.json({ error: "Statut de commande invalide." }, { status: 400 });
+        }
+
+        // Idempotence : un simple re-save ne renvoie ni email ni notification.
+        if (currentStatus === value) {
+          return Response.json({ ok: true, id, field, value, unchanged: true });
+        }
+
+        // Une commande annulée/remboursée a déjà restauré son stock :
+        // la faire repartir en préparation provoquerait une survente.
+        const terminal = (status: string) => status === "Annulée" || status === "Remboursée";
+        if (terminal(currentStatus) && !terminal(value)) {
+          return Response.json(
+            { error: "Cette commande est clôturée. Créez une nouvelle commande si besoin." },
+            { status: 409 }
+          );
+        }
+
+        // Impossible de préparer/expédier/livrer sans avance confirmée.
+        if (["En préparation", "Expédiée", "Livrée"].includes(value) && !isPaymentConfirmed(current)) {
+          return Response.json(
+            { error: "Confirmez d'abord la réception de l'avance avant de préparer ou expédier la commande." },
+            { status: 409 }
+          );
+        }
+
+        const patch: Record<string, unknown> = { status: value };
+        // « Valider » vaut validation du statut ET du paiement.
+        if (value === "Avance reçue" && !isPaymentConfirmed(current)) {
+          patch.payment_status = "Avance reçue";
+        }
+
+        const { data: updated, error } = await guard.admin
+          .from("orders")
+          .update(patch)
+          .eq("id", id)
+          .eq("status", currentStatus)
+          .select("id");
+
+        if (error) return Response.json({ error: "Mise à jour impossible." }, { status: 500 });
+        if (!updated || updated.length === 0) {
+          // Une action concurrente a déjà modifié la commande.
+          return Response.json({ ok: true, id, field, value, unchanged: true });
+        }
+
+        await handleOrderStatusChange(guard.admin, id, value);
+        return Response.json({
+          ok: true,
+          id,
+          field,
+          value,
+          paymentStatus: patch.payment_status ?? currentPayment,
+        });
+      }
+
       if (!PAYMENT_STATUSES.has(value)) {
         return Response.json({ error: "Statut de paiement invalide." }, { status: 400 });
       }
-      const { error } = await guard.admin.from("orders").update({ payment_status: value }).eq("id", id);
+      if (currentPayment === value) {
+        return Response.json({ ok: true, id, field, value, unchanged: true });
+      }
+
+      const confirmsPayment = CONFIRMED_PAYMENTS.has(value);
+      const patch: Record<string, unknown> = { payment_status: value };
+      // Une avance confirmée vaut validation de la commande si elle était
+      // encore en attente d'avance.
+      const escalatesStatus = confirmsPayment && currentStatus === "En attente d'avance";
+      if (escalatesStatus) patch.status = "Avance reçue";
+
+      const { data: updated, error } = await guard.admin
+        .from("orders")
+        .update(patch)
+        .eq("id", id)
+        .eq("payment_status", currentPayment)
+        .select("id");
+
       if (error) return Response.json({ error: "Mise à jour impossible." }, { status: 500 });
-      return Response.json({ ok: true, id, field, value });
+      if (!updated || updated.length === 0) {
+        return Response.json({ ok: true, id, field, value, unchanged: true });
+      }
+
+      if (escalatesStatus) {
+        await handleOrderStatusChange(guard.admin, id, "Avance reçue");
+      } else if (confirmsPayment) {
+        // Paiement confirmé sur une commande déjà validée : retente le reçu.
+        const { data: row } = await guard.admin.from("orders").select("*").eq("id", id).maybeSingle();
+        if (row) await issueReceiptIfEligible(guard.admin, id, row as Record<string, unknown>);
+      }
+
+      return Response.json({ ok: true, id, field, value, status: patch.status });
     }
+
     return Response.json({ error: "Champ de commande invalide." }, { status: 400 });
   }
 

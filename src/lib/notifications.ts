@@ -1,7 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { formatPrice } from "@/data/catalog";
-import { adminEmailList } from "@/lib/admin-server";
 
 export type NotificationRow = {
   user_id: string;
@@ -43,8 +42,9 @@ export function isMissingNotificationTable(error: unknown): boolean {
 }
 
 /**
- * Identifiants des comptes administrateurs : profils `role = admin`
- * + comptes auth dont l'email figure dans `ADMIN_EMAILS`.
+ * Identifiants des comptes administrateurs : uniquement les profils
+ * `role = admin`. Un email officiel non promu en base ne reçoit donc
+ * jamais les notifications contenant des données clientes.
  */
 export async function getAdminUserIds(client: SupabaseClient): Promise<string[]> {
   if (adminCache && Date.now() - adminCache.at < ADMIN_CACHE_MS) return adminCache.ids;
@@ -57,21 +57,7 @@ export async function getAdminUserIds(client: SupabaseClient): Promise<string[]>
       if (row?.id) ids.add(String(row.id));
     }
   } catch {
-    // Table profils indisponible : on continue avec les comptes auth.
-  }
-
-  const emails = new Set(adminEmailList().map((email) => email.toLowerCase()));
-  try {
-    for (let page = 1; page <= 10; page += 1) {
-      const { data, error } = await client.auth.admin.listUsers({ page, perPage: 200 });
-      if (error || !data?.users?.length) break;
-      for (const user of data.users) {
-        if (user.email && emails.has(user.email.toLowerCase())) ids.add(user.id);
-      }
-      if (data.users.length < 200) break;
-    }
-  } catch {
-    // API auth admin indisponible : les profils admin restent utilisés.
+    // Table profils indisponible : aucune notification admin.
   }
 
   const list = Array.from(ids);

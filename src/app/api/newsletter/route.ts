@@ -31,27 +31,32 @@ export async function POST(request: Request) {
 
   const { data: existing } = await admin
     .from("newsletter_subscribers")
-    .select("id")
+    .select("id,active")
     .eq("email", email)
     .maybeSingle();
 
+  // Une adresse déjà connue n'est jamais réactivée silencieusement :
+  // une désinscription doit rester effective sans double opt-in explicite.
+  if (existing) {
+    return NextResponse.json({ ok: true, active: existing.active !== false });
+  }
+
   const { error } = await admin
     .from("newsletter_subscribers")
-    .upsert(
-      { email, source: String(body.source || "site").slice(0, 40), active: true },
-      { onConflict: "email" }
-    );
+    .insert({ email, source: String(body.source || "site").slice(0, 40), active: true });
 
   if (error) {
+    // Inscription concurrente : l'adresse existe déjà, on ne renvoie pas d'erreur.
+    if ((error as { code?: string }).code === "23505") {
+      return NextResponse.json({ ok: true });
+    }
     return NextResponse.json({ error: "Inscription impossible pour le moment." }, { status: 500 });
   }
 
-  if (!existing) {
-    try {
-      await sendNewsletterWelcome(email);
-    } catch {
-      // L'email de bienvenue ne doit pas bloquer l'inscription.
-    }
+  try {
+    await sendNewsletterWelcome(email);
+  } catch {
+    // L'email de bienvenue ne doit pas bloquer l'inscription.
   }
 
   return NextResponse.json({ ok: true });

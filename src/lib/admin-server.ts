@@ -36,9 +36,8 @@ export async function requireAdmin(request: Request): Promise<AdminCheck> {
   const { data, error } = await admin.auth.getUser(token);
   if (error || !data.user) return { ok: false, status: 401, error: "Session expirée, reconnectez-vous." };
 
-  const email = (data.user.email || "").toLowerCase();
-  if (adminEmailList().includes(email)) return { ok: true, user: data.user, admin };
-
+  // Le rôle en base est l'unique source de vérité. L'email (même officiel)
+  // ne suffit jamais : sinon un compte non vérifié pourrait devenir admin.
   const { data: profile } = await admin
     .from("profiles")
     .select("role")

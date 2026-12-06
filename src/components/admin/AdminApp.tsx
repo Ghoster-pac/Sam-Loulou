@@ -513,13 +513,13 @@ function AdminDashboard({ user, signOut, section }: { user: AdminUser; signOut: 
 
   async function updateOrder(order: AdminOrder, field: "status" | "payment_status", value: string) {
     setError("");
-    const result = await adminFetch("/api/admin/data", {
+    const result = await adminFetch<{ unchanged?: boolean }>("/api/admin/data", {
       method: "PATCH",
       body: JSON.stringify({ kind: "order", id: order.id, field, value }),
     });
     if (result.error) return setError(result.error);
     await loadData();
-    setToast("Commande mise à jour.");
+    setToast(result.data?.unchanged ? "Aucun changement à enregistrer." : "Commande mise à jour.");
   }
 
   async function updateReview(review: AdminReview, status: string) {
@@ -1224,7 +1224,22 @@ function StockPanel({
 
 function OrdersPanel({ data, onUpdate }: { data: AdminData; onUpdate: (order: AdminOrder, field: "status" | "payment_status", value: string) => Promise<void> }) {
   const [filter, setFilter] = useState("Toutes");
+  const [pending, setPending] = useState("");
   const orders = data.orders.filter((order) => filter === "Toutes" || order.status === filter);
+
+  async function handleUpdate(order: AdminOrder, field: "status" | "payment_status", value: string) {
+    if (pending) return;
+    if (field === "status" && (value === "Annulée" || value === "Remboursée")) {
+      const label = value === "Annulée" ? "annuler" : "rembourser";
+      if (!window.confirm(`Confirmer : ${label} la commande ${order.id} ?`)) return;
+    }
+    setPending(`${order.id}:${field}`);
+    try {
+      await onUpdate(order, field, value);
+    } finally {
+      setPending("");
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -1253,7 +1268,10 @@ function OrdersPanel({ data, onUpdate }: { data: AdminData; onUpdate: (order: Ad
         <Empty title="Aucune commande" text="Les commandes passées depuis le site apparaîtront ici avec leur avance et leur solde." />
       ) : (
         <div className="space-y-3">
-          {orders.map((order) => (
+          {orders.map((order) => {
+            const paid = order.paymentStatus === "Avance reçue" || order.paymentStatus === "Payée";
+            const busy = pending.startsWith(`${order.id}:`);
+            return (
             <article key={order.id} className="card-surface p-4">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                 <div>
@@ -1308,24 +1326,25 @@ function OrdersPanel({ data, onUpdate }: { data: AdminData; onUpdate: (order: Ad
               <div className="mt-3 flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => void onUpdate(order, "status", "Avance reçue")}
-                  disabled={order.status === "Avance reçue" || order.status === "En préparation" || order.status === "Expédiée" || order.status === "Livrée"}
+                  onClick={() => void handleUpdate(order, "status", "Avance reçue")}
+                  disabled={busy || order.status === "Avance reçue" || order.status === "En préparation" || order.status === "Expédiée" || order.status === "Livrée"}
                   className="rounded-full bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
                 >
-                  ✓ Valider
+                  {busy ? "…" : "✓ Valider"}
                 </button>
                 <button
                   type="button"
-                  onClick={() => void onUpdate(order, "status", "Expédiée")}
-                  disabled={order.status === "Expédiée" || order.status === "Livrée" || order.status === "Annulée"}
+                  onClick={() => void handleUpdate(order, "status", "Expédiée")}
+                  disabled={busy || !paid || order.status === "Expédiée" || order.status === "Livrée" || order.status === "Annulée"}
+                  title={paid ? "Marquer la commande comme expédiée" : "Confirmez d'abord la réception de l'avance"}
                   className="rounded-full border border-[var(--line)] bg-white px-3 py-1.5 text-xs font-semibold text-[var(--text)] disabled:opacity-40"
                 >
                   Expédier
                 </button>
                 <button
                   type="button"
-                  onClick={() => void onUpdate(order, "status", "Annulée")}
-                  disabled={order.status === "Annulée" || order.status === "Livrée"}
+                  onClick={() => void handleUpdate(order, "status", "Annulée")}
+                  disabled={busy || order.status === "Annulée" || order.status === "Livrée"}
                   className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 disabled:opacity-40"
                 >
                   ✕ Rejeter / Annuler
@@ -1334,18 +1353,19 @@ function OrdersPanel({ data, onUpdate }: { data: AdminData; onUpdate: (order: Ad
 
               <div className="mt-3 grid gap-2 sm:grid-cols-2">
                 <Field label="Statut de la commande">
-                  <select className="input !py-2 text-sm" value={order.status} onChange={(event) => void onUpdate(order, "status", event.target.value)}>
+                  <select className="input !py-2 text-sm" value={order.status} disabled={busy} onChange={(event) => void handleUpdate(order, "status", event.target.value)}>
                     {ORDER_STATUSES.map((status) => <option key={status} value={status}>{status}</option>)}
                   </select>
                 </Field>
                 <Field label="Statut du paiement">
-                  <select className="input !py-2 text-sm" value={order.paymentStatus} onChange={(event) => void onUpdate(order, "payment_status", event.target.value)}>
+                  <select className="input !py-2 text-sm" value={order.paymentStatus} disabled={busy} onChange={(event) => void handleUpdate(order, "payment_status", event.target.value)}>
                     {PAYMENT_STATUSES.map((status) => <option key={status} value={status}>{status}</option>)}
                   </select>
                 </Field>
               </div>
             </article>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

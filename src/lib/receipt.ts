@@ -111,7 +111,6 @@ function drawRight(
 
 export async function buildReceiptPdf(order: ReceiptOrder): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  const page = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const maroon = rgb(0.478, 0.122, 0.239);
@@ -120,9 +119,31 @@ export async function buildReceiptPdf(order: ReceiptOrder): Promise<Uint8Array> 
 
   const right = PAGE_WIDTH - MARGIN;
   const contentWidth = right - MARGIN;
+
+  let page = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
   let y = PAGE_HEIGHT - MARGIN;
 
-  // Bandeau d'en-tête.
+  function drawTableHeader() {
+    page.drawRectangle({ x: MARGIN, y: y - 20, width: contentWidth, height: 22, color: cream });
+    drawLine(page, "Article", MARGIN + 8, y - 14, bold, 9, maroon);
+    drawRight(page, "Qte", MARGIN + contentWidth - 190, y - 14, bold, 9, maroon);
+    drawRight(page, "Prix", MARGIN + contentWidth - 110, y - 14, bold, 9, maroon);
+    drawRight(page, "Total", right - 8, y - 14, bold, 9, maroon);
+    y -= 30;
+  }
+
+  /** Nouvelle page avec un en-tête compact et le rappel des colonnes. */
+  function newPage() {
+    page = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+    y = PAGE_HEIGHT - MARGIN;
+    page.drawRectangle({ x: MARGIN, y: y - 34, width: contentWidth, height: 40, color: cream });
+    drawLine(page, site.name, MARGIN + 12, y - 12, bold, 14, maroon);
+    drawRight(page, `Recu ${order.id}`, right - 12, y - 12, font, 9, muted);
+    y -= 54;
+    drawTableHeader();
+  }
+
+  // Bandeau d'en-tête (première page).
   page.drawRectangle({ x: MARGIN, y: y - 70, width: contentWidth, height: 86, color: cream });
   drawLine(page, site.name, MARGIN + 16, y - 4, bold, 24, maroon);
   drawLine(page, site.tagline, MARGIN + 16, y - 26, font, 10, muted);
@@ -166,13 +187,7 @@ export async function buildReceiptPdf(order: ReceiptOrder): Promise<Uint8Array> 
   }
   y = Math.min(leftY, rightY) - 14;
 
-  // Tableau des articles.
-  page.drawRectangle({ x: MARGIN, y: y - 20, width: contentWidth, height: 22, color: cream });
-  drawLine(page, "Article", MARGIN + 8, y - 14, bold, 9, maroon);
-  drawRight(page, "Qte", MARGIN + contentWidth - 190, y - 14, bold, 9, maroon);
-  drawRight(page, "Prix", MARGIN + contentWidth - 110, y - 14, bold, 9, maroon);
-  drawRight(page, "Total", right - 8, y - 14, bold, 9, maroon);
-  y -= 30;
+  drawTableHeader();
 
   const items = Array.isArray(order.items) ? order.items : [];
   for (const item of items) {
@@ -180,18 +195,34 @@ export async function buildReceiptPdf(order: ReceiptOrder): Promise<Uint8Array> 
     const nameLines = wrap(item.name || "Article", font, 9, contentWidth - 210);
     const qty = Number(item.qty) || 1;
     const price = Number(item.price) || 0;
+    const rowHeight = nameLines.length * 12 + (details ? 11 : 4);
 
-    if (y < 220) break;
-    drawLine(page, nameLines[0], MARGIN + 8, y, font, 9);
-    if (details) drawLine(page, details, MARGIN + 8, y - 11, font, 7.5, muted);
+    // On change de page AVANT de dessiner : aucun article n'est omis.
+    if (y - rowHeight < 220) {
+      newPage();
+    }
+
+    let lineY = y;
+    for (const nameLine of nameLines) {
+      drawLine(page, nameLine, MARGIN + 8, lineY, font, 9);
+      lineY -= 12;
+    }
+    if (details) {
+      drawLine(page, details, MARGIN + 8, lineY + 1, font, 7.5, muted);
+      lineY -= 11;
+    }
+
     drawRight(page, String(qty), MARGIN + contentWidth - 190, y, font, 9);
     drawRight(page, formatPrice(price), MARGIN + contentWidth - 110, y, font, 9);
     drawRight(page, formatPrice(price * qty), right - 8, y, font, 9);
-    y -= details ? 30 : 20;
-    if (y < 220) break;
+    y = lineY - 6;
   }
 
-  // Totaux.
+  // Totaux : on s'assure qu'ils tiennent sur la page courante.
+  if (y < 220) {
+    newPage();
+  }
+
   y -= 6;
   page.drawLine({ start: { x: MARGIN, y }, end: { x: right, y }, thickness: 0.8, color: rgb(0.92, 0.85, 0.82) });
   y -= 18;
@@ -215,21 +246,26 @@ export async function buildReceiptPdf(order: ReceiptOrder): Promise<Uint8Array> 
   y -= 15;
   drawLine(page, "Reste a la livraison", MARGIN + contentWidth / 2 + 20, y, font, 9, muted);
   drawRight(page, formatPrice(Number(order.remaining) || 0), right - 8, y, font, 9);
-  y -= 34;
 
-  // Pied de page.
-  page.drawRectangle({ x: MARGIN, y: MARGIN + 40, width: contentWidth, height: 0.8, color: rgb(0.92, 0.85, 0.82) });
-  drawLine(page, "Merci pour votre confiance.", MARGIN, MARGIN + 20, bold, 9, maroon);
+  // Pied de page (dernière page).
+  page.drawRectangle({ x: MARGIN, y: MARGIN + 50, width: contentWidth, height: 0.8, color: rgb(0.92, 0.85, 0.82) });
+  drawLine(page, "Merci pour votre confiance.", MARGIN, MARGIN + 32, bold, 9, maroon);
   drawLine(
     page,
     `Retours acceptes sous ${site.returnWindowDays} jours. Service ${site.hours}.`,
     MARGIN,
-    MARGIN + 6,
+    MARGIN + 16,
     font,
     8,
     muted
   );
-  drawRight(page, `${site.email} - ${site.url}`, right, MARGIN + 6, font, 8, muted);
+  drawRight(page, `${site.email} - ${site.url}`, right, MARGIN + 16, font, 8, muted);
+
+  // Numérotation sur toutes les pages.
+  const pages = doc.getPages();
+  pages.forEach((current, index) => {
+    drawRight(current, `Page ${index + 1}/${pages.length}`, right, MARGIN + 32, font, 8, muted);
+  });
 
   return doc.save();
 }
