@@ -1,4 +1,12 @@
+import type { Metadata } from "next";
 import { site } from "@/lib/site";
+
+export const metadata: Metadata = {
+  title: "Retours & remboursements",
+  description:
+    "Politique de retours et remboursements Chez Loulou : délai de 7 jours, conditions et procédure en Côte d'Ivoire.",
+  alternates: { canonical: "/politiques/retours" },
+};
 
 export default function RetoursPage() {
   return (

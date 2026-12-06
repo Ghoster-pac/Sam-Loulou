@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useProducts } from "@/context/ProductsContext";
 import { formatPrice, type Product } from "@/data/catalog";
-import { imageSrc } from "@/lib/images";
+import { productImage } from "@/lib/images";
 
 function Slide({ product, hidden }: { product: Product; hidden?: boolean }) {
   return (
@@ -16,10 +16,11 @@ function Slide({ product, hidden }: { product: Product; hidden?: boolean }) {
       <div className="relative aspect-[4/5] rounded-2xl overflow-hidden bg-[var(--bg-soft)] border border-[var(--line)]">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src={imageSrc(product.images?.[0])}
+          src={productImage(product.images?.[0])}
           alt={product.name}
           className="w-full h-full object-cover transition duration-500 group-hover:scale-[1.04]"
           loading="lazy"
+          decoding="async"
         />
         {product.oldPrice && (
           <span className="badge absolute top-3 left-3 bg-[var(--rose-deep)] text-white">Promo</span>

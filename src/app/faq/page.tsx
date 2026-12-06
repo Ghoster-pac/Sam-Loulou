@@ -1,4 +1,12 @@
+import type { Metadata } from "next";
 import { site } from "@/lib/site";
+
+export const metadata: Metadata = {
+  title: "Questions fréquentes",
+  description:
+    "Paiement Mobile Money, livraison à Abidjan, délais, retours et contact : toutes les réponses aux questions fréquentes de Chez Loulou.",
+  alternates: { canonical: "/faq" },
+};
 
 const faqs = [
   ["Quels moyens de paiement acceptez-vous ?", `Nous acceptons MTN Mobile Money, Moov Money et Orange Money. Une avance de ${site.advancePaymentPercent}% est demandée pour confirmer la commande, le reste est payable à la livraison.`],

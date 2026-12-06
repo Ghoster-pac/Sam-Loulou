@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "crypto";
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import type { Product } from "@/data/catalog";
-import { deliveryZones, site } from "@/lib/site";
+import { shippingFor, site } from "@/lib/site";
 import { fetchMedusaServerProducts, getServerProducts } from "@/lib/products-server";
 import { getSeasons } from "@/lib/seasons-server";
 import { resolvePromo } from "@/lib/promos";
@@ -212,12 +212,7 @@ export async function createOrder(
     return { ok: false, status: 400, error: "Le total de la commande est invalide." };
   }
 
-  const zone =
-    deliveryZones.find((candidate) => normalize(candidate.name) === normalize(commune)) ||
-    (normalize(city) !== "abidjan"
-      ? deliveryZones.find((candidate) => candidate.name === "Intérieur CI")
-      : deliveryZones[0]);
-  const shipping = subtotal >= site.freeShippingFrom ? 0 : zone?.fee ?? 0;
+  const { fee: shipping } = shippingFor(subtotal, commune, city);
 
   const promoCode = cleanText(input.promoCode, 40).toUpperCase();
   let promoPercent = 0;

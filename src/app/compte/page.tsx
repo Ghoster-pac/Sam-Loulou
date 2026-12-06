@@ -17,6 +17,7 @@ function CompteInner() {
   const sp = useSearchParams();
   const router = useRouter();
   const newOrder = sp.get("order");
+  const orderWarning = sp.get("warning") === "1";
   const resetRequested = sp.get("reset") === "1";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -277,7 +278,23 @@ function CompteInner() {
       </div>
       {resetPanel && <div className="mb-6">{resetPanel}</div>}
       {confirmed && <div className="mb-6 p-4 rounded-xl bg-green-50 border border-green-200 text-green-800">Email confirmé avec succès. Bienvenue chez Chez Loulou ✨</div>}
-      {newOrder && <div className="mb-6 p-4 rounded-xl bg-green-50 border border-green-200 text-green-800">Commande {newOrder} confirmée ! Vous recevrez une notification de suivi.</div>}
+      {newOrder && (() => {
+        const createdOrder = orders.find((order) => order.id === newOrder);
+        const status = createdOrder?.status || "En attente d'avance";
+        const awaitingAdvance = /attente/i.test(status) || /avance/i.test(status);
+        return (
+          <div className="mb-6 p-4 rounded-xl bg-[#fff8e8] border border-[#ecdca8] text-sm text-[#6a5618]">
+            <div className="font-semibold">Commande {newOrder} enregistrée — statut : {status}.</div>
+            <p className="mt-1">
+              {awaitingAdvance
+                ? `Pour lancer la préparation, réglez l'avance de ${site.advancePaymentPercent}% par Mobile Money puis envoyez la preuve sur WhatsApp. Le solde sera payable à la livraison.`
+                : "Vous recevrez une notification à chaque étape de la commande."}
+              {orderWarning ? " Notre équipe vérifie la disponibilité avant validation." : ""}
+            </p>
+            <div className="mt-2 font-medium">Numéros Mobile Money : {site.mobileMoneyNumber1} / {site.mobileMoneyNumber2}</div>
+          </div>
+        );
+      })()}
       <section className="mb-8">
         <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
           <div>

@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useProducts } from "@/context/ProductsContext";
 import { ProductCard } from "@/components/ProductCard";
@@ -7,23 +7,27 @@ import { ProductCard } from "@/components/ProductCard";
 export default function CatalogueClient() {
   const sp = useSearchParams();
   const { products } = useProducts();
-  const [q, setQ] = useState("");
-  const [cat, setCat] = useState("");
+  const paramsString = sp.toString();
+  const [syncedParams, setSyncedParams] = useState(paramsString);
+  const [q, setQ] = useState(sp.get("q") || "");
+  const [cat, setCat] = useState(sp.get("cat") || "");
   const [sub, setSub] = useState("");
   const [color, setColor] = useState("");
   const [size, setSize] = useState("");
   const [occasion, setOccasion] = useState("");
-  const [promo, setPromo] = useState(false);
-  const [sort, setSort] = useState("featured");
+  const [promo, setPromo] = useState(sp.get("promo") === "1");
+  const [sort, setSort] = useState(sp.get("sort") || "featured");
   const [maxPrice, setMaxPrice] = useState(50000);
 
-  useEffect(() => {
+  // Les liens de recherche du header modifient l'URL : on resynchronise les
+  // filtres pendant le rendu plutôt que dans un effet (évite un rendu en cascade).
+  if (syncedParams !== paramsString) {
+    setSyncedParams(paramsString);
     setQ(sp.get("q") || "");
     setCat(sp.get("cat") || "");
     setPromo(sp.get("promo") === "1");
     setSort(sp.get("sort") || "featured");
-  }, [sp]);
-
+  }
 
   const allSubcategories = useMemo(() => Array.from(new Set(products.map(p => p.subcategory))), [products]);
   const allColors = useMemo(() => Array.from(new Set(products.flatMap(p => p.colors))), [products]);
@@ -56,24 +60,24 @@ export default function CatalogueClient() {
       </div>
       <div className="grid lg:grid-cols-[280px_1fr] gap-8">
         <aside className="card-surface p-5 h-fit lg:sticky lg:top-28 space-y-4">
-          <input className="input" placeholder="Rechercher..." value={q} onChange={e=>setQ(e.target.value)} />
-          <select className="input" value={cat} onChange={e=>setCat(e.target.value)}><option value="">Toutes catégories</option><option>Chaussures</option><option>Sacs & Accessoires</option></select>
-          <select className="input" value={sub} onChange={e=>setSub(e.target.value)}><option value="">Toutes sous-catégories</option>{allSubcategories.map(s=><option key={s}>{s}</option>)}</select>
-          <select className="input" value={color} onChange={e=>setColor(e.target.value)}><option value="">Toutes couleurs</option>{allColors.map(s=><option key={s}>{s}</option>)}</select>
-          <select className="input" value={size} onChange={e=>setSize(e.target.value)}><option value="">Toutes tailles</option>{allSizes.map(s=><option key={s}>{s}</option>)}</select>
-          <select className="input" value={occasion} onChange={e=>setOccasion(e.target.value)}><option value="">Toutes occasions</option>{allOccasions.map(s=><option key={s}>{s}</option>)}</select>
+          <input className="input" aria-label="Rechercher un article" placeholder="Rechercher..." value={q} onChange={e=>setQ(e.target.value)} />
+          <select className="input" aria-label="Catégorie" value={cat} onChange={e=>setCat(e.target.value)}><option value="">Toutes catégories</option><option>Chaussures</option><option>Sacs & Accessoires</option></select>
+          <select className="input" aria-label="Sous-catégorie" value={sub} onChange={e=>setSub(e.target.value)}><option value="">Toutes sous-catégories</option>{allSubcategories.map(s=><option key={s}>{s}</option>)}</select>
+          <select className="input" aria-label="Couleur" value={color} onChange={e=>setColor(e.target.value)}><option value="">Toutes couleurs</option>{allColors.map(s=><option key={s}>{s}</option>)}</select>
+          <select className="input" aria-label="Taille" value={size} onChange={e=>setSize(e.target.value)}><option value="">Toutes tailles</option>{allSizes.map(s=><option key={s}>{s}</option>)}</select>
+          <select className="input" aria-label="Occasion" value={occasion} onChange={e=>setOccasion(e.target.value)}><option value="">Toutes occasions</option>{allOccasions.map(s=><option key={s}>{s}</option>)}</select>
           <div>
-            <label className="text-sm text-[var(--muted)]">Prix max: {new Intl.NumberFormat('fr-FR').format(maxPrice)} FCFA</label>
-            <input type="range" min={5000} max={50000} step={1000} value={maxPrice} onChange={e=>setMaxPrice(Number(e.target.value))} className="w-full" />
+            <label htmlFor="prix-max" className="text-sm text-[var(--muted)]">Prix max: {new Intl.NumberFormat('fr-FR').format(maxPrice)} FCFA</label>
+            <input id="prix-max" type="range" min={5000} max={50000} step={1000} value={maxPrice} onChange={e=>setMaxPrice(Number(e.target.value))} className="w-full" />
           </div>
           <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={promo} onChange={e=>setPromo(e.target.checked)} /> Promotions uniquement</label>
-          <select className="input" value={sort} onChange={e=>setSort(e.target.value)}>
+          <select className="input" aria-label="Trier les résultats" value={sort} onChange={e=>setSort(e.target.value)}>
             <option value="featured">Mise en avant</option><option value="new">Nouveautés</option><option value="popular">Popularité</option><option value="price-asc">Prix croissant</option><option value="price-desc">Prix décroissant</option>
           </select>
           <button className="btn-secondary w-full" onClick={()=>{setQ("");setCat("");setSub("");setColor("");setSize("");setOccasion("");setPromo(false);setSort("featured");setMaxPrice(50000);}}>Réinitialiser</button>
         </aside>
         <div>
-          <div className="mb-4 text-sm text-[var(--muted)]">{filtered.length} article(s) trouvé(s)</div>
+          <div className="mb-4 text-sm text-[var(--muted)]" role="status" aria-live="polite">{filtered.length} article(s) trouvé(s)</div>
           <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-6">
             {filtered.map(p => <ProductCard key={p.id} product={p} />)}
           </div>

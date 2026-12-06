@@ -1,4 +1,12 @@
+import type { Metadata } from "next";
 import { site } from "@/lib/site";
+
+export const metadata: Metadata = {
+  title: "Conditions Générales de Vente",
+  description:
+    "Conditions de vente Chez Loulou : produits, prix, paiement Mobile Money avec avance, livraison et retours en Côte d'Ivoire.",
+  alternates: { canonical: "/politiques/cgv" },
+};
 
 export default function CGVPage() {
   return (

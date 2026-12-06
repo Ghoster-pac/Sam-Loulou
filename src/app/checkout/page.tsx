@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useStore } from "@/context/StoreContext";
 import { formatPrice } from "@/data/catalog";
-import { site, deliveryZones } from "@/lib/site";
+import { site, deliveryZones, shippingFor } from "@/lib/site";
 import { supabase } from "@/lib/supabase";
 
 type SeasonPromo = { code: string; percent: number; name: string; kind?: string; emoji?: string };
@@ -16,7 +16,7 @@ export default function CheckoutPage() {
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState(user?.email || "");
   const [city, setCity] = useState("Abidjan");
-  const [commune, setCommune] = useState(deliveryZones[0].name);
+  const [commune, setCommune] = useState<string>(deliveryZones[0].name);
   const [address, setAddress] = useState("");
   const [promo, setPromo] = useState("");
   const [promoMsg, setPromoMsg] = useState("");
@@ -57,8 +57,7 @@ export default function CheckoutPage() {
       .catch(() => setSeasonsPromos([]));
   }, []);
 
-  const zone = deliveryZones.find(z => z.name === commune) || deliveryZones[0];
-  const shipping = cartTotal >= site.freeShippingFrom ? 0 : zone.fee;
+  const { zone, fee: shipping } = shippingFor(cartTotal, commune, city);
 
   const promoPercent = useMemo(() => {
     const code = promo.trim().toUpperCase();
@@ -109,20 +108,20 @@ export default function CheckoutPage() {
       <div className="grid lg:grid-cols-[1fr_400px] gap-8">
         <form onSubmit={submit} className="card-surface p-6 space-y-4">
           <h2 className="font-semibold text-xl">Informations de livraison</h2>
-          <input className="input" placeholder="Nom complet" value={name} onChange={e=>setName(e.target.value)} required />
-          <input className="input" placeholder="Téléphone Mobile Money" value={phone} onChange={e=>setPhone(e.target.value)} required />
-          <input className="input" placeholder="Email pour la confirmation" type="email" value={email} onChange={e=>setEmail(e.target.value)} required />
+          <input className="input" aria-label="Nom complet" placeholder="Nom complet" value={name} onChange={e=>setName(e.target.value)} required />
+          <input className="input" aria-label="Téléphone Mobile Money" placeholder="Téléphone Mobile Money" type="tel" inputMode="tel" value={phone} onChange={e=>setPhone(e.target.value)} required />
+          <input className="input" aria-label="Email pour la confirmation" placeholder="Email pour la confirmation" type="email" value={email} onChange={e=>setEmail(e.target.value)} required />
           <div className="grid sm:grid-cols-2 gap-4">
-            <input className="input" placeholder="Ville" value={city} onChange={e=>setCity(e.target.value)} required />
-            <select className="input" value={commune} onChange={e=>setCommune(e.target.value)}>
-              {deliveryZones.map(z => <option key={z.name} value={z.name}>{z.name} - {z.fee === 0 ? "Offert" : formatPrice(z.fee)} ({z.delay})</option>)}
+            <input className="input" aria-label="Ville" placeholder="Ville" value={city} onChange={e=>setCity(e.target.value)} required />
+            <select className="input" aria-label="Commune de livraison" value={commune} onChange={e=>setCommune(e.target.value)}>
+              {deliveryZones.map(z => <option key={z.name} value={z.name}>{z.name} - {formatPrice(z.fee)} ({z.delay})</option>)}
             </select>
           </div>
-          <input className="input" placeholder="Adresse / Point de repère" value={address} onChange={e=>setAddress(e.target.value)} required />
+          <input className="input" aria-label="Adresse ou point de repère" placeholder="Adresse / Point de repère" value={address} onChange={e=>setAddress(e.target.value)} required />
 
           <h2 className="font-semibold text-xl pt-4">Code promo</h2>
           <div className="flex gap-2">
-            <input className="input" placeholder="Code promo" value={promo} onChange={e=>{setPromo(e.target.value);setPromoMsg("");}} />
+            <input className="input" aria-label="Code promo" placeholder="Code promo" value={promo} onChange={e=>{setPromo(e.target.value);setPromoMsg("");}} />
             <button
               type="button"
               className="btn-secondary"
@@ -142,7 +141,7 @@ export default function CheckoutPage() {
           {user ? (
             <div className="space-y-2">
               <div className="text-sm text-[var(--muted)]">Solde : {pointsBalance} points</div>
-              <select className="input" value={rewardPoints} onChange={e=>setRewardPoints(Number(e.target.value))}>
+              <select className="input" aria-label="Points fidélité à utiliser" value={rewardPoints} onChange={e=>setRewardPoints(Number(e.target.value))}>
                 <option value={0}>N&apos;utiliser aucun point</option>
                 {site.loyaltyRewards.map(r => (
                   <option key={r.points} value={r.points} disabled={r.points > pointsBalance}>

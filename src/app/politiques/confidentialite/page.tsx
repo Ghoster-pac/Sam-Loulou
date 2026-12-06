@@ -1,4 +1,12 @@
+import type { Metadata } from "next";
 import { site } from "@/lib/site";
+
+export const metadata: Metadata = {
+  title: "Politique de confidentialité",
+  description:
+    "Comment Chez Loulou collecte, utilise et protège vos données personnelles pour vos commandes et la livraison en Côte d'Ivoire.",
+  alternates: { canonical: "/politiques/confidentialite" },
+};
 
 export default function ConfidentialitePage() {
   return (

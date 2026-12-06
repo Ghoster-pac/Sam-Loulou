@@ -57,21 +57,21 @@ export function ChatWidget() {
         <div className="w-[min(360px,calc(100vw-2rem))] h-[480px] card-surface mb-3 flex flex-col overflow-hidden">
           <div className="bg-[var(--bordeaux)] text-white px-4 py-3 flex justify-between items-center">
             <div><div className="font-semibold">LouLou Assistante</div><div className="text-xs opacity-80">Conseillère 24h/24</div></div>
-            <button onClick={() => setOpen(false)} className="text-xl leading-none">×</button>
+            <button onClick={() => setOpen(false)} aria-label="Fermer la messagerie" className="text-xl leading-none">×</button>
           </div>
-          <div className="flex-1 overflow-auto p-4 space-y-3 bg-[#fffaf7]">
+          <div role="log" aria-live="polite" aria-label="Conversation avec LouLou" className="flex-1 overflow-auto p-4 space-y-3 bg-[#fffaf7]">
             {msgs.map((m, i) => (
               <div key={i} className={`max-w-[85%] px-3 py-2 rounded-2xl text-sm leading-6 ${m.role === "user" ? "ml-auto bg-[var(--bordeaux)] text-white" : "bg-white border border-[var(--line)]"}`}>{m.text}</div>
             ))}
             {sending && <div className="max-w-[85%] px-3 py-2 rounded-2xl text-sm bg-white border border-[var(--line)] text-[var(--muted)]">LouLou rédige…</div>}
           </div>
           <form onSubmit={send} className="p-3 border-t border-[var(--line)] bg-white flex gap-2">
-            <input value={input} onChange={e=>setInput(e.target.value)} className="input !py-2 text-sm" placeholder="Écrivez votre message..." />
+            <input value={input} onChange={e=>setInput(e.target.value)} className="input !py-2 text-sm" aria-label="Votre message à LouLou" placeholder="Écrivez votre message..." />
             <button disabled={sending} className="btn-primary !py-2 !px-4 text-sm disabled:opacity-60">{sending ? "Envoi..." : "Envoyer"}</button>
           </form>
         </div>
       )}
-      <button onClick={() => setOpen(v=>!v)} className="btn-primary shadow-lg !px-5">
+      <button onClick={() => setOpen(v=>!v)} aria-expanded={open} aria-label={open ? "Fermer l'assistante" : "Ouvrir l'assistante"} className="btn-primary shadow-lg !px-5">
         {open ? "Fermer" : "💬 Conseillère IA"}
       </button>
     </div>

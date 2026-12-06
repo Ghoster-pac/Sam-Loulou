@@ -38,6 +38,7 @@ export function NewsletterForm() {
       <div className="flex flex-col sm:flex-row gap-3">
         <input
           className="input"
+          aria-label="Votre adresse email"
           placeholder="Votre adresse email"
           type="email"
           value={email}
@@ -49,7 +50,7 @@ export function NewsletterForm() {
         </button>
       </div>
       {message && (
-        <p className={`text-sm ${state === "ok" ? "text-green-700" : "text-red-600"}`}>{message}</p>
+        <p role="status" aria-live="polite" className={`text-sm ${state === "ok" ? "text-green-700" : "text-red-600"}`}>{message}</p>
       )}
       <p className="text-[11px] leading-5 text-[var(--muted)]">
         Nouveautés, offres exclusives et conseils mode. Désinscription en un clic.

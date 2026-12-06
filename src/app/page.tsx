@@ -5,16 +5,16 @@ import { useProducts } from "@/context/ProductsContext";
 import { ProductCard } from "@/components/ProductCard";
 import { NewsletterForm } from "@/components/NewsletterForm";
 import { SeasonShowcase } from "@/components/SeasonShowcase";
-import { imageSrc } from "@/lib/images";
+import { productImage } from "@/lib/images";
 
 export default function Home() {
   const { products } = useProducts();
   const nouveautes = products.filter(p => p.isNew).slice(0, 8);
   const promos = products.filter(p => p.oldPrice).slice(0, 4);
   const hero = products[0];
-  const heroImg = imageSrc(hero?.images?.[0]);
-  const shoeImg = imageSrc(products.find(p=>p.category==="Chaussures")?.images?.[0]) || heroImg;
-  const bagImg = imageSrc(products.find(p=>p.category==="Sacs & Accessoires")?.images?.[0]) || heroImg;
+  const heroImg = productImage(hero?.images?.[0]);
+  const shoeImg = productImage(products.find(p=>p.category==="Chaussures")?.images?.[0]) || heroImg;
+  const bagImg = productImage(products.find(p=>p.category==="Sacs & Accessoires")?.images?.[0]) || heroImg;
 
   return (
     <div>
@@ -44,7 +44,7 @@ export default function Home() {
           <div className="relative">
             <div className="absolute -inset-4 bg-[#d8a7a0]/20 rounded-[2rem] rotate-2" />
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={heroImg} alt="Chez LouLou collection" className="relative w-full aspect-[4/5] object-cover rounded-[2rem] shadow-2xl" />
+            <img src={heroImg} alt={`Sélection ${hero?.name || "Chez Loulou"}`} className="relative w-full aspect-[4/5] object-cover rounded-[2rem] shadow-2xl" loading="eager" fetchPriority="high" decoding="async" />
             <div className="absolute bottom-5 left-5 right-5 bg-white/90 backdrop-blur rounded-2xl p-4 border border-[var(--line)]">
               <div className="text-sm text-[var(--muted)]">Sélection du moment</div>
               <div className="font-semibold">{hero?.name || "Sélection Chez Loulou"}</div>
@@ -65,7 +65,7 @@ export default function Home() {
           {[{title:"Chaussures",desc:"Escarpins, sandales, baskets, mocassins",img:shoeImg,href:"/catalogue?cat=Chaussures"},{title:"Sacs & Accessoires",desc:"Sacs à main, bandoulières, cabas, pochettes",img:bagImg,href:"/catalogue?cat=Sacs+%26+Accessoires"}].map(c=>(
             <Link key={c.title} href={c.href} className="group relative rounded-[1.5rem] overflow-hidden min-h-[340px] block">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={c.img} alt={c.title} className="absolute inset-0 w-full h-full object-cover group-hover:scale-[1.03] transition duration-500" />
+              <img src={c.img} alt={c.title} className="absolute inset-0 w-full h-full object-cover group-hover:scale-[1.03] transition duration-500" loading="lazy" decoding="async" />
               <div className="absolute inset-0 bg-gradient-to-t from-[#2b211d]/70 via-[#2b211d]/10 to-transparent" />
               <div className="absolute bottom-0 p-8 text-white">
                 <div className="eyebrow !text-[#f0d8d2]">Collection</div>

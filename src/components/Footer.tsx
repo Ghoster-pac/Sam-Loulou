@@ -6,6 +6,7 @@ import { useAdmin } from "@/lib/admin";
 export function Footer() {
   const { isAdmin, loading } = useAdmin();
   const wa = `https://wa.me/225${site.whatsapp.replace(/^0/, "")}`;
+  const wa2 = `https://wa.me/225${site.whatsapp2.replace(/^0/, "")}`;
   return (
     <footer className="bg-[#2b211d] text-[#f5ece6] mt-16">
       <div className="container-shell section-pad grid gap-10 md:grid-cols-4">
@@ -40,7 +41,7 @@ export function Footer() {
           <h4 className="font-semibold mb-4">Contact</h4>
           <div className="space-y-2 text-sm text-[#d8cbc4]">
             <a href={wa} className="block hover:text-white">WhatsApp: {site.whatsapp}</a>
-            <p>WhatsApp 2: {site.whatsapp2}</p>
+            <a href={wa2} className="block hover:text-white">WhatsApp 2: {site.whatsapp2}</a>
             <a href={`mailto:${site.email}`} className="block hover:text-white">{site.email}</a>
             <a href={`mailto:${site.email2}`} className="block hover:text-white">{site.email2}</a>
             <p>{site.address}, {site.city}, {site.country}</p>

@@ -9,3 +9,10 @@ export function imageSrc(src: string | null | undefined): string {
   if (/^https?:\/\//i.test(value)) return value;
   return encodeURI(value);
 }
+
+/** Image de secours quand un produit n'a pas encore de visuel. */
+export const FALLBACK_IMAGE = "/icons/icon-512.png";
+
+export function productImage(src: string | null | undefined): string {
+  return imageSrc(src) || FALLBACK_IMAGE;
+}
